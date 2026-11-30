@@ -147,6 +147,7 @@ const BEHAVIOR_DEVICE_NAMES = {
   tog: "toggle_layer",
   sl: "sticky_layer",
   mt: "mod_tap",
+  lt: "layer_tap",
   mkp: "mouse_key_press",
   bt: "bluetooth",
   out: "outputs",
@@ -199,6 +200,14 @@ function encodeBinding(bindingString) {
           param2: ((second.mods << 24) | second.value) >>> 0,
         };
       }
+      case "lt": {
+        // Hold-tap params are ordered the way the behavior's own bindings are
+        // (<&mo>, <&kp>), so param1 is the layer and param2 the tapped key.
+        if (args.length !== 2 || !/^\d+$/.test(args[0])) return null;
+        const tapped = parseModifiedKeycode(args[1]);
+        if (!tapped) return null;
+        return { param1: Number(args[0]), param2: ((tapped.mods << 24) | tapped.value) >>> 0 };
+      }
       case "mkp": {
         if (args.length !== 1 || !(args[0] in MOUSE_BTN_VALUES)) return null;
         return { param1: MOUSE_BTN_VALUES[args[0]], param2: 0 };
@@ -242,6 +251,8 @@ function decodeBinding(name, param1, param2) {
       return `&${shortName} ${param1}`;
     case "mt":
       return `&mt ${decodeModifiedKeycode(param1)} ${decodeModifiedKeycode(param2)}`;
+    case "lt":
+      return `&lt ${param1} ${decodeModifiedKeycode(param2)}`;
     case "mkp":
       return `&mkp ${MOUSE_BTN_REVERSE.get(param1) ?? param1}`;
     case "bt":

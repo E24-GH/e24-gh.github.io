@@ -171,6 +171,7 @@ const ICON = {
   kp: "M5 19l7-14 7 14M8 14h8",
   zen_macro: "M13 3L5 14h6l-1 7 8-11h-6z",
   mt: "M12 4l7 8h-4v7H9v-7H5z",
+  lt: "M12 2l7 4-7 4-7-4zM5 11l7 4 7-4M12 22v-5M9.5 19.5l2.5-2.5 2.5 2.5",
   layer: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
   mkp: "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5",
   bt: "M7 7l10 10-5 5V2l5 5L7 17",
@@ -216,6 +217,7 @@ const ROLES = [
   { id: "kp", label: "文字・記号を入力", sub: "A、1、Enter、ショートカットなど" },
   { id: "mt", label: "長押しで別のキー", sub: "長押しでShift、短く押すと文字" },
   { id: "layer", label: "レイヤーを切り替え", sub: "Fnキーのような動き" },
+  { id: "lt", label: "長押しでレイヤー", sub: "長押しでレイヤー切替、短く押すと文字" },
   { id: "mkp", label: "マウスのボタン", sub: "クリック・戻る・進む" },
   { id: "bt", label: "Bluetoothの接続先", sub: "つなぐ機器を選ぶ" },
   { id: "out", label: "USB / Bluetooth 切替", sub: "キー入力の送り先" },
@@ -943,6 +945,7 @@ function describe(binding) {
     return { tag: "マクロ", main: String(Number(rest[0]) + 1), style: "special" };
   }
   if (beh === "mt") return { tag: "長押し" + (HOLD_NAME[rest[0]] || pretty(rest[0])), main: pretty(rest[1]), style: "special" };
+  if (beh === "lt") return { tag: "長押しL" + rest[0], main: pretty(rest[1]), style: "special" };
   if (LAYER_MODE[beh]) return { tag: LAYER_MODE[beh].tag, main: "L" + rest[0], style: "special" };
   if (beh === "mkp") return { tag: "マウス", main: MOUSE_SHORT[rest[0]] || rest[0], style: "special" };
   if (beh === "bt") {
@@ -969,6 +972,7 @@ function sentence(binding) {
     return u.mods.length ? `「${names.join(" + ")}」を押したことになります` : `「${friendly(u.name)}」を入力します`;
   }
   if (beh === "mt") return `長く押すと「${HOLD_NAME[rest[0]] || rest[0]}」、短く押すと「${friendly(rest[1])}」になります`;
+  if (beh === "lt") return `長く押している間だけレイヤー ${rest[0]}、短く押すと「${friendly(rest[1])}」になります`;
   if (beh === "mo") return `押している間だけ、レイヤー ${rest[0]} になります`;
   if (beh === "tog") return `押すたびに、レイヤー ${rest[0]} のオン/オフを切り替えます`;
   if (beh === "to") return `レイヤー ${rest[0]} に移ります`;
@@ -1009,6 +1013,9 @@ function parseInto(binding) {
   } else if (beh === "mt") {
     ed.hold = parts[1] || "LSHFT";
     ed.keyName = parts[2] || "A";
+  } else if (beh === "lt") {
+    ed.layerArg = Number(parts[1]) || 0;
+    ed.keyName = parts[2] || "A";
   } else if (LAYER_MODE[beh]) {
     ed.layerArg = Number(parts[1]) || 0;
   } else if (beh === "zen_macro") {
@@ -1030,6 +1037,7 @@ function composeBinding() {
   if (e.kind === "out") return `&out ${e.opt}`;
   if (e.kind === "zen_macro") return `&zen_macro ${e.macroSlot ?? 0}`;
   if (e.kind === "mt") return `&mt ${e.hold} ${e.keyName}`;
+  if (e.kind === "lt") return `&lt ${e.layerArg} ${e.keyName}`;
   let name = e.keyName;
   [["ctrl", "LC"], ["shift", "LS"], ["alt", "LA"], ["gui", "LG"]].forEach(([id, w]) => {
     if (e.mods[id]) name = `${w}(${name})`;
@@ -2959,7 +2967,8 @@ function renderEditorDetail() {
       </div>`;
   }
 
-  // kp / mt — the key picker, with modifiers for kp and a hold row for mt.
+  // kp / mt / lt — the key picker. kp gets a modifier row, mt a hold row,
+  // lt a layer row; all three then pick the key itself from the same grid.
   const q = state.search.trim().toUpperCase();
   let pool;
   if (q) {
@@ -2973,7 +2982,20 @@ function renderEditorDetail() {
 
   const capSize = (label) => (label.length === 1 && !/[A-Za-z0-9]/.test(label) ? "18px" : label.length <= 2 ? "16px" : label.length <= 4 ? "12.5px" : "10.5px");
 
-  return `${e.kind === "mt" ? `<div style="margin-bottom:16px">
+  return `${e.kind === "lt" ? `<div style="margin-bottom:16px">
+      <div class="detail-h">長く押している間だけ、どのレイヤーへ？</div>
+      <div class="layerargs">
+        ${state.keymap.map((_l, i) => `<button type="button" class="${cls("layerarg", i === e.layerArg && "is-on")}" ${act("layer-arg", String(i))}>
+          <span class="n">${i}</span>${esc(state.layerNames[i] || `レイヤー ${i}`)}
+        </button>`).join("")}
+      </div>
+      <div class="opt-note">
+        長押しかどうかは <b>0.2秒</b> で決まります。それより早く離すと下のキーが入力されます。
+        すばやく打つ場所に置くと、レイヤーに入ったつもりで文字が出てしまうことがあるので、親指のキーなどゆっくり押せる場所に向いています。
+      </div>
+      <div class="detail-h" style="margin:16px 0 0">短く押したとき</div>
+    </div>` : ""}
+    ${e.kind === "mt" ? `<div style="margin-bottom:16px">
       <div class="detail-h">長く押したとき</div>
       <div class="chip-row">
         ${HOLDS.map((h) => `<button type="button" class="${cls("chip-btn", h.id === e.hold && "is-on")}" ${act("hold", h.id)}>${h.label}</button>`).join("")}
@@ -2993,7 +3015,7 @@ function renderEditorDetail() {
       </div>
     </div>` : ""}
     <div class="picker-head">
-      <span class="detail-h">${e.kind === "mt" ? "" : "入力するキー"}</span>
+      <span class="detail-h">${e.kind === "mt" || e.kind === "lt" ? "" : "入力するキー"}</span>
       <div class="search">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--ink3)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
         <input type="text" placeholder="キーを探す" value="${esc(state.search)}" data-search data-f="search" />
