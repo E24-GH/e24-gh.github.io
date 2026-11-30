@@ -2983,7 +2983,7 @@ function renderEditorDetail() {
   const capSize = (label) => (label.length === 1 && !/[A-Za-z0-9]/.test(label) ? "18px" : label.length <= 2 ? "16px" : label.length <= 4 ? "12.5px" : "10.5px");
 
   return `${e.kind === "lt" ? `<div style="margin-bottom:16px">
-      <div class="detail-h">長く押している間だけ、どのレイヤーへ？</div>
+      <div class="detail-h">長く押したとき</div>
       <div class="layerargs">
         ${state.keymap.map((_l, i) => `<button type="button" class="${cls("layerarg", i === e.layerArg && "is-on")}" ${act("layer-arg", String(i))}>
           <span class="n">${i}</span>${esc(state.layerNames[i] || `レイヤー ${i}`)}
