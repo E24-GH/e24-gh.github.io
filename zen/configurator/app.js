@@ -99,6 +99,14 @@ const PICKER_GROUPS = [
   { label: "修飾キー", keys: ["LSHFT", "RSHFT", "LCTRL", "RCTRL", "LALT", "RALT", "LGUI", "RGUI"] },
   { label: "テンキー", keys: ["KP_N1", "KP_N2", "KP_N3", "KP_N4", "KP_N5", "KP_N6", "KP_N7", "KP_N8", "KP_N9", "KP_N0", "KP_DOT", "KP_SLASH", "KP_MULTIPLY", "KP_MINUS", "KP_PLUS", "KP_ENTER"] },
   { label: "音量・再生", keys: ["K_VOL_UP", "K_VOL_DN", "K_MUTE", "K_PLAY_PAUSE", "K_NEXT", "K_PREV"] },
+  // 半角/全角 is deliberately absent: it is not a key of its own, it is the
+  // same HID code as ` (GRAVE). Labelling it here would rename the backtick
+  // for everyone on a US layout, so the note says where to find it instead.
+  {
+    label: "日本語入力",
+    keys: ["INT_MUHENKAN", "INT_HENKAN", "INT_KANA", "LANG2", "LANG1", "INT_RO", "INT_YEN"],
+    note: "日本語配列（JIS）のキーです。パソコン側が日本語キーボードとして認識しているときだけ働きます。「英数」「かな」は Mac 用です。<br>半角/全角だけは専用のキーがなく、「記号」の ` と同じキーです。",
+  },
 ];
 
 // Spoken-out names, for tooltips and the plain-Japanese sentence under a key.
@@ -110,6 +118,11 @@ const FRIENDLY = {
   LSHFT: "Shift", RSHFT: "右Shift", LCTRL: "Ctrl", LEFT_CONTROL: "Ctrl", RCTRL: "右Ctrl", LALT: "Alt / Option", RALT: "右Alt",
   LGUI: "Cmd / Win", LEFT_COMMAND: "Cmd / Win", RGUI: "右Cmd / Win",
   K_VOL_UP: "音量を上げる", K_VOL_DN: "音量を下げる", K_MUTE: "消音", K_PLAY_PAUSE: "再生 / 一時停止", K_NEXT: "次の曲", K_PREV: "前の曲",
+  // Where the key sits on a JIS board, rather than what it does: what it
+  // does depends on the IME, but the position is the same everywhere.
+  INT_MUHENKAN: "無変換（スペースの左）", INT_HENKAN: "変換（スペースの右）",
+  INT_KANA: "カタカナ/ひらがな", LANG2: "英数（Mac）", LANG1: "かな（Mac）",
+  INT_RO: "ろ（右Shiftの左）", INT_YEN: "¥（BackSpaceの左）",
 };
 
 // What a keycode prints on a keycap. ZMK's names read fine once you know them
@@ -127,6 +140,10 @@ const PRETTY = {
   LT: "<", GT: ">", HOME: "Home", END: "End", PAGE_UP: "PgUp", PAGE_DOWN: "PgDn", INSERT: "Ins",
   KP_DOT: ".", KP_SLASH: "/", KP_MULTIPLY: "*", KP_MINUS: "-", KP_PLUS: "+", KP_ENTER: "⏎",
   K_VOL_UP: "音量+", K_VOL_DN: "音量−", K_MUTE: "消音", K_PLAY_PAUSE: "⏯", K_NEXT: "⏭", K_PREV: "⏮",
+  // Keyed by one alias each; PRETTY_BY_VALUE covers the rest, so a keyboard
+  // reporting INT5 or LANG1 still shows these rather than the bare name.
+  INT_MUHENKAN: "無変換", INT_HENKAN: "変換", INT_KANA: "カナ", LANG2: "英数", LANG1: "かな",
+  INT_RO: "ろ", INT_YEN: "¥",
 };
 
 // The same labels keyed by keycode VALUE rather than by name. ZMK has several
@@ -2971,13 +2988,16 @@ function renderEditorDetail() {
   // lt a layer row; all three then pick the key itself from the same grid.
   const q = state.search.trim().toUpperCase();
   let pool;
+  let groupNote = "";
   if (q) {
     pool = [];
     PICKER_GROUPS.forEach((g) => g.keys.forEach((k) => {
       if (k.includes(q) || pretty(k).toUpperCase().includes(q) || friendly(k).toUpperCase().includes(q)) pool.push(k);
     }));
   } else {
-    pool = (PICKER_GROUPS.find((g) => g.label === state.cat) || PICKER_GROUPS[0]).keys;
+    const group = PICKER_GROUPS.find((g) => g.label === state.cat) || PICKER_GROUPS[0];
+    pool = group.keys;
+    groupNote = group.note || "";
   }
 
   const capSize = (label) => (label.length === 1 && !/[A-Za-z0-9]/.test(label) ? "18px" : label.length <= 2 ? "16px" : label.length <= 4 ? "12.5px" : "10.5px");
@@ -3024,6 +3044,7 @@ function renderEditorDetail() {
     ${q ? "" : `<div class="cats">
       ${PICKER_GROUPS.map((g) => `<button type="button" class="${cls("cat", g.label === state.cat && "is-on")}" ${act("cat", g.label)}>${g.label}</button>`).join("")}
     </div>`}
+    ${groupNote ? `<div class="opt-note" style="margin:0 0 10px">${groupNote}</div>` : ""}
     ${pool.length === 0
       ? '<div class="no-hits">見つかりませんでした。別の言葉で探してみてください。</div>'
       : `<div class="keygrid" data-scroll="keygrid">
