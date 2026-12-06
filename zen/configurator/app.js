@@ -1080,6 +1080,40 @@ function connectHelpKind(error) {
   return null;
 }
 
+/** One analytics event, or nothing at all.
+ *
+ * index.html only turns gtag on for the published host, so this is a no-op
+ * during local development and in the desktop build -- callers do not have to
+ * guard, and a missing gtag can never throw into the middle of a save.
+ *
+ * What goes in `params` is deliberately dull: a tab name, a success flag, a
+ * capability the firmware does or does not have. Never a keycode, a layer
+ * name, a BLE profile name or anything from the keymap. Usage is the
+ * question; what someone typed is not. */
+function track(name, params) {
+  if (!window.__GA_ON || typeof window.gtag !== "function") return;
+  try {
+    window.gtag("event", name, params || {});
+  } catch (error) {
+    console.warn("analytics event dropped:", error);
+  }
+}
+
+/** The analytics bucket for a failed connect. Coarser than the on-screen
+ * message on purpose, and it keeps a dismissed picker apart from a real
+ * failure: someone who opened the page with no ZEN to plug in is a different
+ * story from someone whose ZEN would not answer. */
+function connectFailReason(error) {
+  if (error instanceof DeviceNotAnsweringError) return "no_answer";
+  const name = error?.name ?? "";
+  const text = String(error?.message ?? "");
+  if (name === "NotFoundError" || /no port selected/i.test(text)) return "cancelled";
+  if (name === "NetworkError" || /failed to open serial port/i.test(text)) return "port_busy";
+  if (name === "InvalidStateError" || /already open/i.test(text)) return "already_open";
+  if (name === "SecurityError") return "blocked";
+  return "other";
+}
+
 function toast(message, isError) {
   state.toast = message;
   state.toastError = !!isError;
@@ -1201,6 +1235,19 @@ async function connect() {
     await refreshBleProfiles();
     startStatusPolling();
 
+    // One event per connect, carrying the shape of the firmware that
+    // answered. Whether combos and macros are editable is the part worth
+    // counting -- it decides whether a build with them turned on is worth
+    // shipping -- and folding it in here keeps the denominator honest. A
+    // separate "feature missing" event would have no "feature present" to
+    // measure itself against.
+    track("connect_success", {
+      keymap: state.liveKeymap ? "yes" : "no",
+      combo: state.comboRuntime ? "runtime" : "file",
+      macro: state.macroRuntime ? "runtime" : "none",
+      role: state.status?.role ?? "unknown",
+    });
+
     state.connectHelp = null;
     toast(state.liveKeymap
       ? "キーボードから今の設定を読み込みました"
@@ -1217,6 +1264,7 @@ async function connect() {
     }
     state.client = null;
     state.connectHelp = connectHelpKind(error);
+    track("connect_fail", { reason: connectFailReason(error) });
     toast(connectErrorMessage(error), true);
   }
   state.busy = false;
@@ -1478,15 +1526,19 @@ async function saveToKeyboard() {
   state.busy = true;
   render();
   try {
+    const what = [];
     if (state.liveKeymap && keyChangeCount() > 0) {
       await state.client.saveKeymap();
       state.saved = copyKeymap(state.keymap);
+      what.push("keymap");
     }
     if (pointerChangeCount() > 0) {
       await state.client.savePointerSettings();
       state.savedPointer = { ...state.pointer };
+      what.push("pointer");
     }
     toast("キーボードに保存しました");
+    track("save_success", { what: what.join("+") || "nothing" });
   } catch (error) {
     toast(error.message, true);
   }
@@ -1825,6 +1877,7 @@ async function saveCombosToDevice() {
     await state.client.saveCombos();
     state.savedCombos = copyCombos(state.combos);
     toast("キーボードに書き込みました");
+    track("save_success", { what: "combo" });
   } catch (error) {
     // The firmware refuses a rewrite while a combo is still held, because the
     // table renumbers itself and an in-flight press holds an index into it.
@@ -1938,6 +1991,7 @@ async function saveMacrosToDevice() {
     await state.client.saveMacros();
     state.savedMacros = copyMacros(state.macros);
     toast("キーボードに書き込みました");
+    track("save_success", { what: "macro" });
   } catch (error) {
     // The firmware refuses a macro that would leave a key held down, since
     // nothing would ever release it. That arrives as "invalid payload".
@@ -2172,9 +2226,11 @@ async function exportKeymapFile() {
     if (canWriteKeymapInPlace()) {
       await window.__TAURI__.core.invoke("write_keymap", { path: file.label, contents: out });
       toast("keymap.keymap に書き出しました。ビルドして書き込むと反映されます");
+      track("export_keymap", { mode: "in_place" });
     } else {
       downloadText(out, "keymap.keymap");
       toast("keymap.keymap を書き出しました。fork の config/ に置き換えてください");
+      track("export_keymap", { mode: "download" });
     }
   } catch (error) {
     toast(String(error.message ?? error), true);
@@ -4174,6 +4230,10 @@ const CLICK = {
     }
     state.tab = a;
     state.wipeConfirm = null;
+    // Tabs are state, not URLs, so GA4 sees one page_view for the whole
+    // session and nothing after it. Without this the only thing the numbers
+    // could say is how many people opened the page.
+    track("tab_view", { tab: a });
     render();
     // First visit to the combo tab with a remembered file: load it rather than
     // making the user press a button for something they already chose.

@@ -11,6 +11,28 @@
   <title>ZEN Configurator</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=38fbfc63" />
   <link rel="stylesheet" href="app.css?v=f22b8778" />
+
+  <!-- Google tag (gtag.js), same property as the product site so the hop from
+       the ZEN page into here stays one session rather than two.
+
+       Loaded only on the published host. serve.py sessions and the desktop
+       build would otherwise be counted as visitors -- every deploy check is a
+       local page load, and there are more of those than there are buyers. It
+       also keeps a desktop app from phoning home, which it has no business
+       doing. track() in app.js goes quiet by itself when this is off. -->
+  <script>
+    window.__GA_ON = location.hostname === "e24-gh.github.io";
+    if (window.__GA_ON) {
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { dataLayer.push(arguments); };
+      gtag("js", new Date());
+      gtag("config", "G-2649HNYM9E");
+      const tag = document.createElement("script");
+      tag.async = true;
+      tag.src = "https://www.googletagmanager.com/gtag/js?id=G-2649HNYM9E";
+      document.head.appendChild(tag);
+    }
+  </script>
 </head>
 <body>
   <div id="app"></div>
@@ -25,6 +47,6 @@
   <script src="keycodes.js?v=dee86bbc"></script>
   <script src="protocol.js?v=f9f84e65"></script>
   <script src="keymap-combos.js?v=def96d4f"></script>
-  <script src="app.js?v=7dd3a49b"></script>
+  <script src="app.js?v=262ca5e5"></script>
 </body>
 </html>
