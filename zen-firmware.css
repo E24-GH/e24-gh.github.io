@@ -33,6 +33,12 @@
 .fw-sec h2 { font-size: clamp(26px, 3.4vw, 42px); margin: 12px 0 16px; letter-spacing: -.01em; line-height: 1.12; word-break: auto-phrase; }
 .fw-sec h3 { font-size: clamp(19px, 2.2vw, 24px); margin: 36px 0 12px; word-break: auto-phrase; }
 .fw-sec > .wrap > p { color: var(--ink-2); font-size: 17px; line-height: 1.9; max-width: 70ch; }
+/* Which build the download is. Small, because it only matters to someone
+   checking whether theirs is old enough to be missing something. Written at
+   this specificity because the body-text rule above would otherwise set it
+   at 17px like a paragraph. */
+.fw-sec > .wrap > p.dl-date { margin: 9px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-3); }
+
 .fw-sec p a, .fw-list a, .fw-steps a { color: var(--accent); font-weight: 700; text-decoration: none; border-bottom: 1px solid color-mix(in oklab, var(--accent) 35%, transparent); }
 .fw-sec p a:hover, .fw-list a:hover, .fw-steps a:hover { border-bottom-color: var(--accent); }
 
