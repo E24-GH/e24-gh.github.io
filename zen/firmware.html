@@ -131,8 +131,8 @@
       </ul>
       <div class="fw-panel tip">
         <div class="ph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>ブラウザについて</div>
-        設定画面はキーボードと USB で直接やりとりします。<strong>Chrome または Edge</strong> をおすすめします。<br>
-        Safari では動きません。<strong>iPhone / iPad は、どのブラウザアプリを使っても対応していません。</strong>Android は Chrome 148 以降で動作します。
+        設定画面は、キーボードと直接やりとりします。USB でつなぐときは USB、Bluetooth でつなぐときは Bluetooth です。<strong>Chrome または Edge</strong> をおすすめします。<br>
+        Safari ではどちらも動きません。<strong>iPhone / iPad は、どのブラウザアプリを使っても対応していません。</strong>Android は Chrome 148 以降で動作します。
       </div>
       <div class="fw-divider"></div>
     </div>
@@ -181,19 +181,36 @@
     <div class="wrap">
       <div class="sec-num">02 — CONFIGURE</div>
       <h2>Configurator で設定する</h2>
-      <p>キー配置、トラックボールの速さ、無線の接続先を、ブラウザから設定できます。</p>
+      <p>キー配置、トラックボールの速さ、無線の接続先を、ブラウザから設定できます。<strong>USB でも Bluetooth でもつなげます。</strong></p>
 
       <a class="dl-link" href="configurator/" target="_blank" rel="noopener">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
         <span>ZEN Configurator を開く</span>
       </a>
 
+      <h3>USB でつなぐ</h3>
       <ol class="fw-steps">
         <li>右手側を USB ケーブルで Mac / PC につなぎます。<span class="s-note">左手側はつなぐ必要はありません。</span></li>
         <li>Configurator を開き、右上の <code>キーボードをつなぐ</code> を押します。</li>
         <li>ポートを選ぶ画面が出たら <code>ZEN</code> を選んで接続します。<span class="s-note">2回目以降は、この画面は出ずにそのままつながります。</span></li>
         <li>つながると、いまキーボードに入っている設定が読み込まれます。</li>
       </ol>
+
+      <h3>Bluetooth でつなぐ</h3>
+      <p>ケーブルを挿さずに設定できます。<strong>2026年12月以降に配布しているファームウェアが必要です。</strong>それより前のものをお使いの場合は、USB でつなぐか、<a href="#flash">ファームウェアを書き込む</a>で更新してください。</p>
+      <ol class="fw-steps">
+        <li>右手側の電源を入れます。<span class="s-note">ケーブルも、左手側も要りません。</span></li>
+        <li>Configurator を開き、右上の <code>Bluetooth</code> を押します。</li>
+        <li>出てきた案内にしたがって、キーボードの<strong>接続キー</strong>を1回押します。<span class="s-note">出荷時の設定では、左手の2段目いちばん左（CapsLock の位置）を押しながら、右手の Enter です。案内に図が出ます。</span></li>
+        <li><code>キーボードを選ぶ</code> を押し、出てきたペアリング設定の画面で <code>ZEN</code> を選びます。</li>
+      </ol>
+
+      <div class="fw-panel tip">
+        <div class="ph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>接続キーは、つなぐたびに押します</div>
+        ふだん使っている ZEN は、見つけてもらうための電波を出していません。接続キーを押したあとの<strong>1分間だけ</strong>、パソコンの一覧に出てきます。1分を過ぎたら、もう一度押してください。<br>
+        よそのパソコンで開いたままになっている画面から、勝手に設定を書き換えられないようにするためです。USB ケーブルでつなぐときは、ケーブルを挿していること自体が許可になるので、押す必要はありません。<br>
+        接続キーの位置は、<code>キー</code> タブでキーの役割に「Bluetoothの接続キー」を選べば、好きな場所に変えられます。
+      </div>
 
       <h3>できること</h3>
       <ul class="fw-list">
@@ -216,10 +233,10 @@
     <div class="wrap">
       <div class="sec-num">03 — COMBOS &amp; MACROS</div>
       <h2>コンボ／マクロを使う</h2>
-      <p>コンボ（複数キーの同時押しを別の入力として使う機能）とマクロ（決まった入力を順に再生する機能）は、<strong>Configurator から直接作れます。</strong>キー配置と同じように、USB でつないだまま編集してキーボードに保存できます。GitHub は必要ありません。</p>
+      <p>コンボ（複数キーの同時押しを別の入力として使う機能）とマクロ（決まった入力を順に再生する機能）は、<strong>Configurator から直接作れます。</strong>キー配置と同じように、つないだまま編集してキーボードに保存できます。GitHub は必要ありません。</p>
 
       <ol class="fw-steps">
-        <li>ZEN を USB でつなぎ、<a href="configurator/">Configurator</a> を開きます。</li>
+        <li>ZEN を <a href="configurator/">Configurator</a> につなぎます（USB・Bluetooth どちらでも）。</li>
         <li><code>コンボ</code> タブ、または <code>マクロ</code> タブを開きます。</li>
         <li><strong>コンボ</strong>は、同時押しするキーを画面上のキーボードから選び、出したい入力を決めます。</li>
         <li><strong>マクロ</strong>は、再生したい入力を順に登録します。作ったマクロは、キー配置から直接キーに割り当てることも、コンボから呼び出すこともできます。</li>
@@ -255,7 +272,7 @@
         <li>以前の fork（<code>zen-firmware</code>）で <code>config/keymap.keymap</code> を開き、<code>Raw</code> の内容をすべてコピーします。</li>
         <li>新しい fork の <code>config/keymap.keymap</code> に貼り替えて commit します。</li>
         <li><code>Actions</code> タブで build を待ち、<code>firmware</code> の zip をダウンロードして、「<a href="#flash">ファームウェアを書き込む</a>」と同じ手順で書き込みます。</li>
-        <li>右手を USB でつなぎ、<a href="configurator/">Configurator</a> を開きます。</li>
+        <li>右手を <a href="configurator/">Configurator</a> につなぎます（USB・Bluetooth どちらでも）。</li>
       </ol>
 
       <p>これで、いままでのキー配置・コンボ・マクロがそのまま入った状態になります。<strong>以後のキー配置の変更は Configurator から行ってください。</strong>ビルドを待つ必要はありません。</p>
@@ -370,7 +387,9 @@
         </div>
         <div class="fw-tcard">
           <h3>Configurator がキーボードを見つけられない</h3>
-          <p>右手側を USB でつないでいるか確認してください。左手側では設定できません。ブラウザは Chrome または Edge が必要です。</p>
+          <p><strong>右手側</strong>でお試しください。左手側では設定できません。ブラウザは Chrome または Edge が必要です。</p>
+          <p><strong>Bluetooth の場合</strong>は、<a href="#configure">接続キー</a>を押してから1分以内に <code>キーボードを選ぶ</code> を押してください。押していない、または1分を過ぎていると、一覧に ZEN は出てきません。一覧に ZEN があるのに選んでも繋がらないときも、押す前の古い項目です。もう一度押してから選び直してください。</p>
+          <p><strong>USB の場合</strong>は、ケーブルが右手側に挿さっているか確認してください。</p>
           <p>別のタブで Configurator を開いたままだと、そちらが接続を掴んだままになります。使っていないタブは閉じてください。</p>
         </div>
         <div class="fw-tcard">
