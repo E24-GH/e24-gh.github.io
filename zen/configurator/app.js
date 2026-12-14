@@ -68,7 +68,7 @@ const SAMPLE_LAYERS = [
     "&bt BT_SEL 0", "&bt BT_SEL 1", "&bt BT_SEL 2", "&bt BT_SEL 3", "&bt BT_SEL 4", "&trans", "&trans", "&trans", "&trans", "&kp KP_NUMBER_0", "&kp DOT", "&kp EQUAL"],
   TRANS(),
   ["&kp ESC", "&kp F1", "&kp F2", "&kp F3", "&kp F4", "&kp F5", "&kp F6", "&kp F7", "&kp F8", "&kp F9", "&kp F10", "&kp F12",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans",
+    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&zen_unlock",
     "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans",
     "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
   TRANS(),
@@ -240,11 +240,16 @@ const ROLES = [
   { id: "out", label: "USB / Bluetooth 切替", sub: "キー入力の送り先" },
   // Only offered when the keyboard has macro slots; see rolesForKeyboard().
   { id: "zen_macro", label: "マクロを実行", sub: "決めておいたキーを順に送る", needsMacro: true },
+  // Only where the firmware can be locked, which is where it can be reached
+  // over Bluetooth at all.
+  { id: "zen_unlock", label: "Bluetoothの接続キー", sub: "このキーを押すとパソコンから見つけてもらえる", needsLock: true },
   { id: "trans", label: "下のレイヤーと同じ", sub: "このレイヤーでは何も決めない" },
   { id: "none", label: "何もしない", sub: "キーを無効にする" },
 ];
 
-const rolesForKeyboard = () => ROLES.filter((r) => !r.needsMacro || state.macroRuntime);
+const rolesForKeyboard = () =>
+  ROLES.filter((r) => (!r.needsMacro || state.macroRuntime) &&
+                      (!r.needsLock || state.status?.supportsLock !== false));
 
 const MOUSE_BODY = "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5M7 9h10";
 const MOUSE_OPTS = [
@@ -594,7 +599,9 @@ const state = {
   leaveConfirm: null,
   // True while state.combos is the keyboard's own slots rather than a file.
   comboLive: false,
+  bleIntro: false, // showing "press the unlock key first" before the chooser
   connectHelp: null, // null | "busy" | "silent" -- see connectHelpKind()
+  connectHelpBle: false, // which carrier the failed attempt used
   savedCombos: null,
   // The keymap file the combos came out of: its name, for the UI, and its
   // text, which the browser build writes the edited combos block back into.
@@ -961,6 +968,7 @@ function describe(binding) {
   if (beh === "zen_macro") {
     return { tag: "マクロ", main: String(Number(rest[0]) + 1), style: "special" };
   }
+  if (beh === "zen_unlock") return { tag: "BT", main: "接続", style: "special" };
   if (beh === "mt") return { tag: "長押し" + (HOLD_NAME[rest[0]] || pretty(rest[0])), main: pretty(rest[1]), style: "special" };
   if (beh === "lt") return { tag: "長押しL" + rest[0], main: pretty(rest[1]), style: "special" };
   if (LAYER_MODE[beh]) return { tag: LAYER_MODE[beh].tag, main: "L" + rest[0], style: "special" };
@@ -1005,6 +1013,9 @@ function sentence(binding) {
   }
   if (beh === "zen_macro") {
     return `マクロ ${Number(rest[0]) + 1} を実行します`;
+  }
+  if (beh === "zen_unlock") {
+    return "Bluetoothでこのキーボードの設定を変えられるようにします";
   }
   if (beh === "out") {
     return {
@@ -1053,6 +1064,7 @@ function composeBinding() {
   if (e.kind === "bt") return `&bt ${e.opt}`;
   if (e.kind === "out") return `&out ${e.opt}`;
   if (e.kind === "zen_macro") return `&zen_macro ${e.macroSlot ?? 0}`;
+  if (e.kind === "zen_unlock") return "&zen_unlock";
   if (e.kind === "mt") return `&mt ${e.hold} ${e.keyName}`;
   if (e.kind === "lt") return `&lt ${e.layerArg} ${e.keyName}`;
   let name = e.keyName;
@@ -1078,6 +1090,20 @@ function connectHelpKind(error) {
   const text = String(error?.message ?? "");
   if (name === "NetworkError" || /failed to open serial port/i.test(text)) return "busy";
   return null;
+}
+
+/** What to say when the keyboard refused.
+ *
+ * Only one refusal is the person's to fix, and the fix is not on this screen:
+ * over Bluetooth the keyboard will not change anything until someone presses
+ * the unlock key on it. Saying so beats repeating the wire-level wording,
+ * which names a status nobody has heard of. */
+function deviceErrorMessage(error) {
+  const text = String(error?.message ?? error);
+  if (/\blocked\b/i.test(text)) {
+    return "キーボードの接続キーを押してから、もう一度保存してください";
+  }
+  return text;
 }
 
 /** One analytics event, or nothing at all.
@@ -1131,7 +1157,7 @@ function toast(message, isError) {
  * as English with a "Failed to execute 'open' on 'SerialPort'" prefix in front
  * of it. Match on the name where there is one and on the text where there is
  * not -- the raw error still goes to the console for us. */
-function connectErrorMessage(error) {
+function connectErrorMessage(error, ble) {
   if (error instanceof DeviceNotAnsweringError) {
     return "ZEN から応答がありません。ケーブルを挿し直して、もう一度お試しください";
   }
@@ -1140,14 +1166,32 @@ function connectErrorMessage(error) {
   const text = String(error?.message ?? "");
 
   // The picker was dismissed, or nothing was picked. Not a fault.
+  //
+  // Over Bluetooth there is a third reason, and it is the common one: the
+  // keyboard was not in the list at all, because a keyboard in use does not
+  // advertise and so cannot be scanned. The unlock key starts a short
+  // advertising window, which is what puts it in the list.
   if (name === "NotFoundError" || /no port selected/i.test(text)) {
-    return "キーボードが選ばれませんでした。もう一度「キーボードをつなぐ」を押してください";
+    return ble
+      ? "ZEN が一覧にありませんでした。キーボードの接続キーを押してから、もう一度お試しください"
+      : "キーボードが選ばれませんでした。もう一度「キーボードをつなぐ」を押してください";
   }
   // The port would not open. Another tab holding it is by far the most common
   // reason -- that is the one the two-tab test produces, not InvalidStateError
   // below -- but an app outside the browser, or a keyboard that has gone away,
   // land here too, so the wording suggests rather than asserts.
   if (name === "NetworkError" || /failed to open serial port/i.test(text)) {
+    return "ZEN と接続できませんでした。他のタブやアプリで ZEN を開いていないか、ご確認ください";
+  }
+  // Chrome on macOS lists a merely-paired keyboard in the chooser, taking
+  // the name from the OS pairing record, and then refuses to open GATT to
+  // that entry. Picking one looks like picking the right keyboard, so say
+  // what actually has to happen rather than blaming the pick.
+  if (/unsupported device/i.test(text)) {
+    return "キーボードの接続キーを押してから、もう一度お試しください";
+  }
+  // Web Bluetooth's wording for a device another tab is already holding.
+  if (/already in progress|GATT operation|connection attempt failed/i.test(text)) {
     return "ZEN と接続できませんでした。他のタブやアプリで ZEN を開いていないか、ご確認ください";
   }
   // This page already holds it. Reloading is the way out, not closing tabs.
@@ -1161,8 +1205,17 @@ function connectErrorMessage(error) {
   return `接続できませんでした: ${text}`;
 }
 
-async function connect() {
-  if (!activeTransportClass()) {
+/** @p kind is "ble" for the wireless carrier, anything else for the cable.
+ *  The cable stays the default: it needs no pairing and answers faster. */
+async function connect(kind) {
+  const ble = kind === "ble";
+
+  if (ble && !WebBluetoothTransport.supported()) {
+    toast("このブラウザはWeb Bluetoothに対応していません（Chrome / Edge をお使いください）", true);
+    render();
+    return;
+  }
+  if (!ble && !activeTransportClass()) {
     toast("このブラウザはWeb Serialに対応していません（Chrome / Edge をお使いください）", true);
     render();
     return;
@@ -1170,7 +1223,8 @@ async function connect() {
   state.busy = true;
   render();
   try {
-    state.client = await ZenConfigClient.requestAndOpen();
+    state.client = await ZenConfigClient.requestAndOpen(ble ? WebBluetoothTransport : undefined);
+    state.transportKind = ble ? "ble" : "usb";
 
     // A split peripheral answers GET_KEYMAP_META with "not supported" — it
     // genuinely has no local keymap. That is not a connection failure:
@@ -1242,6 +1296,7 @@ async function connect() {
     // separate "feature missing" event would have no "feature present" to
     // measure itself against.
     track("connect_success", {
+      transport: ble ? "ble" : "usb",
       keymap: state.liveKeymap ? "yes" : "no",
       combo: state.comboRuntime ? "runtime" : "file",
       macro: state.macroRuntime ? "runtime" : "none",
@@ -1249,6 +1304,8 @@ async function connect() {
     });
 
     state.connectHelp = null;
+    state.connectHelpBle = false;
+    state.bleIntro = false;
     toast(state.liveKeymap
       ? "キーボードから今の設定を読み込みました"
       : "接続しました（この個体はキーマップを持ちません・左手側）");
@@ -1264,8 +1321,9 @@ async function connect() {
     }
     state.client = null;
     state.connectHelp = connectHelpKind(error);
-    track("connect_fail", { reason: connectFailReason(error) });
-    toast(connectErrorMessage(error), true);
+    state.connectHelpBle = ble;
+    track("connect_fail", { reason: connectFailReason(error), transport: ble ? "ble" : "usb" });
+    toast(connectErrorMessage(error, ble), true);
   }
   state.busy = false;
   render();
@@ -1367,6 +1425,7 @@ async function disconnect() {
     console.error(error);
   }
   state.client = null;
+  state.transportKind = null;
   state.liveKeymap = false;
   state.status = null;
   state.bleProfiles = null;
@@ -1441,7 +1500,7 @@ async function writeBinding(bindingString) {
       await state.client.setBinding(layer.layerId, index, encoded.name, encoded.param1, encoded.param2);
       layer.bindings[index] = decodeBinding(encoded.name, encoded.param1, encoded.param2);
     } catch (error) {
-      toast(error.message, true);
+      toast(deviceErrorMessage(error), true);
       render();
       return;
     }
@@ -1461,7 +1520,7 @@ async function writePointer(patch) {
       if (touchesAutoMouse) await state.client.setAutoMouse(toAutoMouseSettings());
       else await state.client.setPointerSettings(toDeviceSettings());
     } catch (error) {
-      toast(error.message, true);
+      toast(deviceErrorMessage(error), true);
     }
   }
   render();
@@ -1501,7 +1560,7 @@ async function bleAction(action, index) {
     state.bleProfiles = await state.client.bleAction(action, index);
     state.status = await state.client.getStatus();
   } catch (error) {
-    toast(error.message, true);
+    toast(deviceErrorMessage(error), true);
     await refreshBleProfiles();
   }
   state.btBusy = false;
@@ -1540,8 +1599,21 @@ async function saveToKeyboard() {
     toast("キーボードに保存しました");
     track("save_success", { what: what.join("+") || "nothing" });
   } catch (error) {
-    toast(error.message, true);
+    toast(deviceErrorMessage(error), true);
   }
+
+  // Saving is the moment the lock state matters and the moment it is most
+  // likely to have just changed -- someone presses the unlock key precisely
+  // because a save was refused. The 20s poll would otherwise leave the
+  // warning up after they had already dealt with it.
+  if (state.client) {
+    try {
+      state.status = await state.client.getStatus();
+    } catch (_error) {
+      // Keep the last known status; the poll will catch up.
+    }
+  }
+
   state.busy = false;
   render();
 }
@@ -1567,7 +1639,7 @@ async function discardChanges() {
     }
     state.ed = parseInto(state.keymap[state.layer].bindings[state.sel]);
   } catch (error) {
-    toast(error.message, true);
+    toast(deviceErrorMessage(error), true);
   }
   state.busy = false;
   render();
@@ -1630,7 +1702,7 @@ async function resetKeyboard() {
     state.active = false;
     toast("キーボードを出荷時の設定に戻しました");
   } catch (error) {
-    toast(error.message, true);
+    toast(deviceErrorMessage(error), true);
   }
   state.busy = false;
   render();
@@ -1650,7 +1722,7 @@ async function resetPointer() {
       }
       toast("マウス操作をはじめの設定に戻しました");
     } catch (error) {
-      toast(error.message, true);
+      toast(deviceErrorMessage(error), true);
     }
     state.busy = false;
   } else {
@@ -1782,7 +1854,7 @@ async function saveCombos() {
     state.comboSource = contents;
     state.savedCombos = copyCombos(state.combos);
   } catch (error) {
-    toast(String(error.message ?? error), true);
+    toast(deviceErrorMessage(error), true);
   }
   state.comboBusy = false;
   render();
@@ -1904,7 +1976,7 @@ async function resetCombosOnDevice() {
     await state.client.resetCombos();
     toast("キーボードのコンボをすべて消しました");
   } catch (error) {
-    toast(String(error.message ?? error), true);
+    toast(deviceErrorMessage(error), true);
   }
   state.comboBusy = false;
   await loadCombosFromDevice();
@@ -1965,7 +2037,7 @@ async function loadMacrosFromDevice() {
     state.savedMacros = copyMacros(macros);
     if (state.macroSel >= meta.slots) state.macroSel = 0;
   } catch (error) {
-    toast(String(error.message ?? error), true);
+    toast(deviceErrorMessage(error), true);
     state.macros = null;
   }
   state.macroBusy = false;
@@ -2014,7 +2086,7 @@ async function resetMacrosOnDevice() {
     await state.client.resetMacros();
     toast("キーボードのマクロをすべて消しました");
   } catch (error) {
-    toast(String(error.message ?? error), true);
+    toast(deviceErrorMessage(error), true);
   }
   state.macroBusy = false;
   await loadMacrosFromDevice();
@@ -2233,7 +2305,7 @@ async function exportKeymapFile() {
       track("export_keymap", { mode: "download" });
     }
   } catch (error) {
-    toast(String(error.message ?? error), true);
+    toast(deviceErrorMessage(error), true);
   }
   state.busy = false;
   render();
@@ -2399,13 +2471,23 @@ function renderHeader() {
   const bleDots = (table ? table.profiles : [0, 1, 2, 3, 4].map((index) => ({ index, bonded: false })))
     .map((p) => ({ n: p.index + 1, bonded: !!p.bonded, active: p.index === activeProfile }));
 
+  // How this app is talking to the keyboard, which is not the same question
+  // as where the keyboard sends its keys -- the segment beside this one
+  // answers that, from the keyboard's own status. Someone can be editing over
+  // Bluetooth while the keys go out over the cable, or the other way round.
+  const appBle = state.transportKind === "ble";
+  // Only Bluetooth is ever locked, and only firmware new enough to be
+  // reachable that way reports the field at all.
+  const locked = appBle && s?.locked === true;
+
   const connCard = connected
     ? `<div class="conn-card glass">
         <div class="conn-seg">
-          <span class="conn-icon">${svg(ICON.usb, 15, 2.1)}</span>
+          <span class="conn-icon">${svg(appBle ? ICON.bt : ICON.usb, 15, 2.1)}</span>
           <div>
             <div class="conn-label">このアプリと</div>
-            <div class="conn-value ok">USBで接続中</div>
+            <div class="${cls("conn-value", locked ? "locked" : "ok")}">${appBle ? "Bluetoothで接続中" : "USBで接続中"}</div>
+            ${locked ? `<div class="conn-lock-hint">接続キーを押すまで保存できません</div>` : ""}
           </div>
         </div>
         <span class="conn-rule"></span>
@@ -2444,7 +2526,7 @@ function renderHeader() {
         </svg>
         <div style="min-width:0">
           <div class="disconn-title">キーボードがつながっていません</div>
-          <div class="disconn-sub">右手側をUSBケーブルでパソコンにつないでください</div>
+          <div class="disconn-sub">右手側をUSBケーブルでパソコンにつなぐか、Bluetoothでつないでください</div>
         </div>
       </div>`;
 
@@ -2462,6 +2544,9 @@ function renderHeader() {
           </button>
           ${state.presetsOpen ? renderPresetPanel() : ""}
         </div>
+        ${!connected && WebBluetoothTransport.supported() ? `<button type="button" class="btn" ${act("connect-ble")} ${state.busy ? "disabled" : ""} title="Bluetoothでつなぐ">
+          ${svg(ICON.bt, 15, 2.1)}Bluetooth
+        </button>` : ""}
         <button type="button" class="${cls("btn", !connected && "btn-accent")}" ${act(connected ? "disconnect" : "connect")} ${state.busy ? "disabled" : ""}>
           ${svg(ICON.usb, 15, 2.1)}${connected ? "切断" : "キーボードをつなぐ"}
         </button>
@@ -2548,7 +2633,7 @@ function renderPresetPanel() {
       </div>
       <div class="preset-add">
         <div class="lead" style="margin-bottom:7px">今の設定をプリセットに追加</div>
-        <div class="row">
+        <div class="field-row">
           <input type="text" placeholder="名前（例: 仕事用）" value="${esc(state.presetName)}" data-preset-name data-f="preset-name" />
           <button type="button" class="btn-dark" ${act("preset-add")}>追加</button>
         </div>
@@ -2833,7 +2918,7 @@ function renderLayerRow() {
       <span>レイヤー ${state.layer} の名前</span>
       <input type="text" value="${esc(state.layerNames[state.layer] || "")}" placeholder="例: 記号" data-layer-name data-f="layer-name" />
       <span class="rename-note">${svg(ICON.cards, 13, 1.9)}名前はこのパソコンにだけ保存されます（キーボードには記録されません）</span>
-      <button type="button" class="btn-dark" style="margin-left:auto;height:30px;padding:0 12px;border-radius:7px;font-size:12.5px" ${act("rename")}>完了</button>
+      <button type="button" class="btn-dark" ${act("rename")}>完了</button>
     </div>` : ""}
     ${state.layer === SCROLL_LAYER ? `<div class="notice" style="margin-top:10px">${svg(ICON.scroll, 15, 2)}<span>
       <b>このレイヤー（スクロール用レイヤー）がオンの間は、トラックボール操作が上下左右のスクロールになります。</b>
@@ -2965,6 +3050,16 @@ function renderEditorDetail() {
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14M7 13l5 5 5-5"/></svg>
         </div>
         <p>このレイヤーでは何も決めず、<b>下のレイヤー（ふだんはレイヤー 0）と同じ動き</b>をします。<br>レイヤーを切り替えても、よく使うキーをそのまま使いたいときに便利です。</p>
+      </div>`;
+  }
+  if (e.kind === "zen_unlock") {
+    return `<div class="explain">
+        <div class="trans-art">
+          <div class="a">${svg(ICON.bt, 22, 2)}</div>
+        </div>
+        <p>このキーを押すと、<b>パソコンからこのキーボードを見つけられる</b>ようになります。<br>
+        押してから1分のあいだだけ、Bluetoothの一覧に出てきます。</p>
+        <p class="ed-sub" style="margin-top:10px">ふだん使っているキーボードは、見つけてもらうための電波を出していません。このキーを押したあとだけ出します。設定を変えられるようになるのも、このキーを押してからです。</p>
       </div>`;
   }
   if (e.kind === "zen_macro") {
@@ -3368,10 +3463,9 @@ function renderMacroPanel() {
     <div class="combo-edit" style="margin-top:14px">
       <div class="combo-panel p1">
         <div class="detail-h">文字をまとめて入れる</div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <input id="macro-text" type="text" placeholder="hello" style="flex:1;min-width:140px"
-                 maxlength="${meta.maxSteps}">
-          <button type="button" class="btn" ${act("macro-text")}>登録</button>
+        <div class="field-row">
+          <input id="macro-text" type="text" placeholder="hello" maxlength="${meta.maxSteps}" />
+          <button type="button" class="btn-dark" ${act("macro-text")}>登録</button>
         </div>
         <div class="combo-hint">英数字と記号を1文字ずつ「押して離す」に変えます</div>
 
@@ -3839,6 +3933,7 @@ function renderSaveBar(counts) {
           ${dirty ? `<button type="button" class="btn-discard" ${act("discard")} ${state.busy ? "disabled" : ""}>${svg(ICON.undo, 14)}${connected ? "元に戻す" : "変更を取り消す"}</button>` : ""}
           ${connected ? `<button type="button" class="${cls("btn-save", dirty && "is-live")}" ${dirty ? act("save") : ""} ${state.busy || !dirty ? "disabled" : ""}>${svg(ICON.keyboard, 15, 2.1)}キーボードに保存</button>` : ""}
           ${!connected ? `<button type="button" class="btn btn-accent" ${act("connect")} ${state.busy ? "disabled" : ""}>キーボードをつなぐ</button>` : ""}
+          ${!connected && WebBluetoothTransport.supported() ? `<button type="button" class="btn" ${act("connect-ble")} ${state.busy ? "disabled" : ""}>Bluetoothでつなぐ</button>` : ""}
         </div>
       </div>
     </div>`;
@@ -3859,6 +3954,113 @@ function applyTheme() {
   lsSet(LS.theme, { dark: state.dark, accent: state.accent });
 }
 
+/** Where the unlock key is, and how to reach the layer it sits on.
+ *
+ * Read out of the keymap rather than written down, because people can move
+ * it -- a diagram that still pointed at the factory position would be worse
+ * than no diagram. Before a keyboard is connected this is the sample keymap,
+ * which is the shipped one, so it is right for anyone who has not moved it
+ * and honest about being a default. */
+function unlockKeyLocation() {
+  const layers = state.keymap ?? [];
+  for (let l = 0; l < layers.length; l++) {
+    const bindings = layers[l]?.bindings ?? [];
+    const key = bindings.findIndex((b) => /^&zen_unlock\b/.test((b ?? "").trim()));
+    if (key < 0) continue;
+    // The key that gets you to that layer, if it is not the base one. Only
+    // momentary holds: a toggle or a sticky layer is not something to put in
+    // a two-key picture.
+    const base = layers[0]?.bindings ?? [];
+    const hold = l === 0
+      ? -1
+      : base.findIndex((b) => new RegExp(`^&mo\\s+${l}$`).test((b ?? "").trim()));
+    return { layer: l, key, hold };
+  }
+  return null;
+}
+
+/** A small picture of the whole board with one or two keys lit.
+ *
+ * Telling someone "the second row, leftmost on the left half" makes them
+ * count. The board is already described in POS, so showing it costs little
+ * and reads at a glance. */
+function unlockKeyDiagram(where) {
+  const U = 17, GAP = 2.5, PAD = 6;
+  // The halves are separate pieces of hardware sitting apart on the desk.
+  // The layout's own gap is one column wide, which does not look like that,
+  // so the right half is pushed over and each half gets a body drawn round
+  // it -- without the bodies the picture reads as one long grid.
+  const SPLIT = 1.6 * U;
+  const xOf = (x) => PAD + x * (U + GAP) + (x >= 8 ? SPLIT : 0);
+  const yOf = (y) => PAD + y * (U + GAP);
+  const w = xOf(14) + U + PAD;
+  const h = yOf(3) + U + PAD;
+
+  const body = (fromX, toX) =>
+    `<rect x="${(xOf(fromX) - PAD).toFixed(1)}" y="0" `
+    + `width="${(xOf(toX) + U + PAD - (xOf(fromX) - PAD)).toFixed(1)}" height="${h.toFixed(1)}" `
+    + `rx="9" fill="var(--thumb)" stroke="var(--case-frame)" stroke-width="1.2" />`;
+
+  const keys = POS.map((p, i) => {
+    const lit = i === where.key;
+    const held = i === where.hold;
+    const fill = lit ? "var(--accent)" : "var(--fill2)";
+    const extra = held && !lit
+      ? ` stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="3 2"`
+      : ` stroke="var(--cap-edge)" stroke-width="0.8"`;
+    return `<rect x="${xOf(p.x).toFixed(1)}" y="${yOf(p.y).toFixed(1)}" `
+      + `width="${U}" height="${U}" rx="3.5" fill="${fill}"${extra} />`;
+  }).join("");
+
+  return `<svg viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" width="100%" style="max-width:360px;height:auto"
+       role="img" aria-label="キーボードの図。接続キーの位置を示しています">`
+    + body(0, 6) + body(8, 14) + keys
+    + `</svg>`;
+}
+
+/** What has to happen on the keyboard before the browser can find it.
+ *
+ * Opening the chooser straight away would start everyone off with an empty
+ * list, because a keyboard in normal use does not advertise -- see the
+ * filters in protocol.js. The press is not an extra hurdle put in the way of
+ * connecting; it is the thing that makes connecting possible, and it is also
+ * what permits the writing. Saying so once, before the list, is cheaper than
+ * explaining an empty list afterwards. */
+function renderBleIntro() {
+  const where = unlockKeyLocation();
+  return `<div class="help-card">
+      <div class="help-head">
+        <span class="group-icon">${svg(ICON.bt, 16, 1.9)}</span>
+        <span class="group-title">Bluetoothでつなぐ手順</span>
+        <button type="button" class="btn-plain" style="margin-left:auto" ${act("ble-intro-close")} aria-label="閉じる">${svg(ICON.close, 12, 2.4)}</button>
+      </div>
+      <div class="help-body">
+        <div class="help-text">
+          <ol class="ble-steps">
+            <li>
+              <p>まず、キーボードの<b>接続キー</b>を押してください。</p>
+              ${where ? `<div class="unlock-art">
+                ${unlockKeyDiagram(where)}
+                <p class="unlock-art-cap">${where.hold >= 0
+                  ? `<b>点線のキーを押しながら</b>、<b>色のついたキー</b>を1回押します`
+                  : `<b>色のついたキー</b>を1回押します`}</p>
+              </div>` : ""}
+              <p class="ble-steps-note">このキーを押したあとの<b>1分以内</b>に次へ進んでください。<br>
+              接続キーは、キーの設定で「Bluetoothの接続キー」を選べば好きな場所に移せます。</p>
+            </li>
+            <li>
+              <p>下のボタンを押すとブラウザのポップアップ画面（ペアリング設定）が表示されますので、<b>ZEN</b> を選んでください。</p>
+              <div style="margin-top:10px">
+                <button type="button" class="btn btn-accent" ${act("ble-intro-go")} ${state.busy ? "disabled" : ""}>キーボードを選ぶ</button>
+              </div>
+              <p class="ble-steps-note">この画面に ZEN が出てこないときは、1 の接続キーが押せていないか、押してから1分以上たっています。もう一度押してから、このボタンを押してください。</p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </div>`;
+}
+
 /** The card that stays on screen after a connect fails.
  *
  * The toast says the one thing most people need and then goes; this is for
@@ -3867,6 +4069,10 @@ function applyTheme() {
  * to ask of someone who bought a keyboard. */
 function renderConnectHelp() {
   const busy = state.connectHelp === "busy";
+  // The cable's remedy -- clear the remembered serial port, with a screenshot
+  // of where -- is simply not where the Bluetooth one lives, so the card
+  // cannot be shared between them past the first line.
+  const ble = state.connectHelpBle;
   return `<div class="help-card">
       <div class="help-head">
         <span class="group-icon">${svg(ICON.warn, 16, 1.9)}</span>
@@ -3877,20 +4083,31 @@ function renderConnectHelp() {
         <div class="help-text">
           <p class="help-lead">${busy
             ? "ZEN を開いている<b>他のタブやアプリ</b>があると、こちらからは開けません。心当たりがあれば閉じて、もう一度お試しください。"
-            : "ケーブルを挿し直して、もう一度お試しください。"}</p>
-          <p class="help-lead">それでも変わらないときは、ブラウザが覚えている接続先を一度消すと直ることがあります。</p>
+            : ble
+              ? "もう一度「Bluetoothでつなぐ」を押してください。"
+              : "ケーブルを挿し直して、もう一度お試しください。"}</p>
+          ${ble
+            ? `<p class="help-lead"><b>キーボードの接続キーを押してから</b>、もう一度「Bluetoothでつなぐ」を押してください。</p>
+          <ol class="help-steps">
+            <li>左手の2段目いちばん左（CapsLock の位置）を押しながら、右手の <b>Enter</b></li>
+            <li>そのまま「Bluetoothでつなぐ」を押す</li>
+            <li>一覧の <b>ZEN</b> を選ぶ</li>
+          </ol>
+          <p class="help-lead">ふだん使っているキーボードは、電波を出さずに動いています。接続キーを押したあとの1分間だけ一覧に出てきます。</p>
+          <p class="help-lead">一覧に ZEN があるのに選んでも繋がらないときは、押す前の古い項目です。接続キーを押してから選び直してください。</p>`
+            : `<p class="help-lead">それでも変わらないときは、ブラウザが覚えている接続先を一度消すと直ることがあります。</p>
           <ol class="help-steps">
             <li>アドレスバーの左にあるアイコンを押す</li>
             <li>「ZEN シリアルポート」の右の <b>✕</b> を押す</li>
             <li>このページを再読み込みして、もう一度「キーボードをつなぐ」</li>
           </ol>
-          <p class="help-lead">ここに <b>ZEN 以外</b>のものが並んでいたら、そちらにつなぎにいって失敗している可能性があります。まとめて消してしまって大丈夫です。</p>
+          <p class="help-lead">ここに <b>ZEN 以外</b>のものが並んでいたら、そちらにつなぎにいって失敗している可能性があります。まとめて消してしまって大丈夫です。</p>`}
         </div>
-        <figure class="help-shot">
+        ${ble ? "" : `<figure class="help-shot">
           <img src="assets/serial-permission.png" width="350" height="268"
                alt="Chrome のアドレスバー左のアイコンを押したところ。「ZEN シリアルポート」の行に ✕ ボタンがある" />
           <figcaption>Chrome の場合。お使いのバージョンによって見た目が少し違うことがあります</figcaption>
-        </figure>
+        </figure>`}
       </div>
     </div>`;
 }
@@ -3926,6 +4143,7 @@ function render() {
       <div class="main">
         ${renderHeader()}
         <div style="height:16px"></div>
+        ${state.bleIntro ? renderBleIntro() + '<div style="height:16px"></div>' : ""}
         ${state.connectHelp ? renderConnectHelp() + '<div style="height:16px"></div>' : ""}
         ${showBoard ? `<div class="stack">${renderBoardCard()}${under}</div>` : ""}
         ${state.tab === "macro" ? renderMacroPanel() : ""}
@@ -4148,7 +4366,7 @@ function setRole(id) {
   else if (id === "out") { e.kind = "out"; e.opt = e.opt && e.opt.startsWith("OUT_") ? e.opt : "OUT_TOG"; }
   else if (id === "mt") { e.kind = "mt"; e.hold = e.hold || "LSHFT"; }
   else if (id === "zen_macro") { e.kind = "zen_macro"; e.macroSlot = e.macroSlot ?? 0; }
-  else e.kind = id;
+  else e.kind = id; // zero-parameter roles, zen_unlock among them
   writeBinding(composeBinding());
 }
 
@@ -4179,6 +4397,9 @@ function suggestLook() {
 
 const CLICK = {
   connect: () => connect(),
+  "connect-ble": () => { state.bleIntro = true; state.connectHelp = null; render(); },
+  "ble-intro-go": () => { state.bleIntro = false; connect("ble"); },
+  "ble-intro-close": () => { state.bleIntro = false; render(); },
   disconnect: () => disconnect(),
   save: () => saveToKeyboard(),
   discard: () => discardChanges(),

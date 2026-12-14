@@ -65,13 +65,20 @@ const STATUS = {
   6: "not supported (peripheral has no local keymap, or feature disabled)",
   7: "generic error",
   8: "keys are down -- let go of every key and try again",
+  9: "locked -- press the unlock key on the keyboard",
 };
+
+/** Asked to change something over a carrier that has not been unlocked.
+ *
+ * Only ever seen over Bluetooth: the cable is never locked. Worth its own
+ * name because it is the one refusal the person can do something about, and
+ * what they have to do is on the keyboard rather than on screen. */
+const STATUS_LOCKED = 9;
 
 const BEHAVIOR_NAME_LEN = 16;
 const BINDING_SIZE = BEHAVIOR_NAME_LEN + 4 + 4;
 const POINTER_PAYLOAD_SIZE = 8;
 const AUTO_MOUSE_PAYLOAD_SIZE = 6;
-const STATUS_PAYLOAD_SIZE = 7;
 const COMBO_MAX_KEYS = 6;
 const COMBO_PAYLOAD_SIZE = 8 + 2 * COMBO_MAX_KEYS + BINDING_SIZE;
 const MACRO_MAX_STEPS = 16;
@@ -154,6 +161,9 @@ const BEHAVIOR_DEVICE_NAMES = {
   // Not a ZMK behavior: ZEN's own, present only in firmware built with
   // editable macros. Its parameter is the macro slot.
   zen_macro: "zen_macro",
+  // Also ZEN's own, in firmware that can be reached over Bluetooth. Takes no
+  // parameter: it is one press meaning "I am standing at this keyboard".
+  zen_unlock: "zen_unlock",
 };
 const BEHAVIOR_SHORT_NAMES = Object.fromEntries(
   Object.entries(BEHAVIOR_DEVICE_NAMES).map(([short, device]) => [device, short]),
@@ -175,6 +185,7 @@ function encodeBinding(bindingString) {
     switch (name) {
       case "trans":
       case "none":
+      case "zen_unlock":
         return { param1: 0, param2: 0 };
       case "kp": {
         if (args.length !== 1) return null;
@@ -241,6 +252,8 @@ function decodeBinding(name, param1, param2) {
       return "&trans";
     case "none":
       return "&none";
+    case "zen_unlock":
+      return "&zen_unlock";
     case "kp":
       return `&kp ${decodeModifiedKeycode(param1)}`;
     case "zen_macro":
@@ -375,6 +388,16 @@ function decodeStatusPayload(bytes) {
     // and reports null here; the caller infers the side from the role, which
     // is exact for that firmware because all of it is right-central.
     side: SIDE_NAMES[bytes[7]] ?? null,
+    // Whether this firmware can be locked at all, which is the same question
+    // as whether it has the unlock behavior to offer in the key editor.
+    // Length rather than value: locked is false over the cable too.
+    supportsLock: bytes.length > 8,
+    // Added with the BLE carrier. Firmware without it cannot be reached over
+    // Bluetooth at all, so there was nothing there to lock: absent means
+    // unlocked. Describes this connection, not the keyboard -- the same
+    // keyboard answers false over the cable and true over Bluetooth at the
+    // same moment.
+    locked: bytes[8] === 1,
   };
 }
 
@@ -496,6 +519,11 @@ function encodeMacroPayload(slot, steps) {
 }
 
 
+/* Generated for ZEN; see src/zen_config_gatt_bridge.c in zmk-config-ZEN.
+ * Deliberately not ZMK Studio's pair -- this carries ZEN1, not Studio's RPC. */
+const ZEN_BLE_SERVICE_UUID = "00000000-55a1-42d7-82b0-5415b1f58764";
+const ZEN_BLE_RPC_CHRC_UUID = "00000001-55a1-42d7-82b0-5415b1f58764";
+
 class WebSerialTransport {
   constructor(port) {
     this.port = port;
@@ -571,6 +599,122 @@ class WebSerialTransport {
       // ignore
     }
     await this.port.close();
+  }
+}
+
+/** The same ZEN1 conversation, over a GATT characteristic instead of a serial
+ * port.
+ *
+ * Mirrors src/zen_config_gatt_bridge.c in zmk-config-ZEN. The protocol above
+ * this class does not change at all: the firmware chunks its replies to fit
+ * the link and the length header in the ZEN1 frame is what puts them back
+ * together, exactly as it does for a stream of serial bytes. _ingest() is
+ * already written for arbitrary chunk boundaries, so it needs nothing new.
+ *
+ * Why BLE is worth having next to USB: the keyboard can stay paired as a HID
+ * device on the same connection, so it types while it is being edited. */
+class WebBluetoothTransport {
+  constructor(device, characteristic) {
+    this.device = device;
+    this.characteristic = characteristic;
+    this.onChunk = null;
+    this.onError = null;
+    this.handleValue = null;
+    this.handleDrop = null;
+  }
+
+  static supported() {
+    return typeof navigator !== "undefined" && !!navigator.bluetooth;
+  }
+
+  /** The keyboard, via the browser's device chooser.
+   *
+   * The filter is the subtle part. ZMK does not put this service's UUID in
+   * its advertising packet -- the only UUIDs there are HID and Battery -- so
+   * filtering on the service alone finds nothing on macOS or Windows, where
+   * Chrome matches filters against live advertisements only. Filtering on
+   * the Battery Service instead picks the keyboard up, and optionalServices
+   * grants access to the real one once connected. (On Linux it would work
+   * either way: BlueZ caches a bonded device's GATT table and Chrome can
+   * match against that. That difference, not a platform limitation, is why
+   * ZMK Studio's own docs list BLE editing as Linux-only.)
+   *
+   * Filtering on the HID service would be the obvious thing to try and does
+   * not work: Chrome's Web Bluetooth blocklist drops HID before the chooser
+   * even opens. */
+  static async request() {
+    // Both filters match against live advertisement data, which means the
+    // keyboard has to be advertising to be found at all.
+    //
+    // Filtering on the name instead would list a keyboard that is merely
+    // paired, with no advertisement needed -- but those chooser entries come
+    // from the OS pairing record rather than from a scan, and Chrome on
+    // macOS refuses to open a GATT connection to one: "NetworkError /
+    // Unsupported device.". Listed and unusable is worse than absent, so
+    // there is no name filter here.
+    //
+    // ZMK stops advertising entirely while the selected profile is connected
+    // (update_advertising() in zmk/app/src/ble.c), so a keyboard in normal
+    // use is invisible. Pressing the unlock key on it starts a short
+    // advertising window; that is what makes it findable, and it is why the
+    // unlock key has to be pressed before connecting rather than after.
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [ZEN_BLE_SERVICE_UUID] }, { services: ["battery_service"] }],
+      optionalServices: [ZEN_BLE_SERVICE_UUID],
+    });
+
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(ZEN_BLE_SERVICE_UUID);
+    const characteristic = await service.getCharacteristic(ZEN_BLE_RPC_CHRC_UUID);
+
+    return new WebBluetoothTransport(device, characteristic);
+  }
+
+  startReading(onChunk, onError) {
+    this.onChunk = onChunk;
+    this.onError = onError;
+
+    this.handleValue = (event) => {
+      const v = event.target.value;
+      onChunk(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    };
+    this.characteristic.addEventListener("characteristicvaluechanged", this.handleValue);
+
+    // A keyboard that goes out of range leaves a request waiting forever
+    // otherwise: nothing else on this transport ever errors.
+    this.handleDrop = () => onError(new Error("Bluetooth connection lost"));
+    this.device.addEventListener("gattserverdisconnected", this.handleDrop);
+
+    this.characteristic.startNotifications().catch(onError);
+  }
+
+  /** One request, in pieces small enough that any link can carry them.
+   *
+   * 20 bytes is what the smallest possible ATT MTU leaves, and the browser
+   * offers no way to ask what the link actually negotiated. Writing more than
+   * the MTU allows would make the browser attempt a long write, which this
+   * firmware refuses -- CONFIG_BT_ATT_PREPARE_COUNT is 0, so there is nowhere
+   * to queue one. Requests are at most a few dozen bytes and are rare next to
+   * replies, so chunking them conservatively costs nothing worth measuring. */
+  async write(bytes) {
+    for (let offset = 0; offset < bytes.length; offset += 20) {
+      await this.characteristic.writeValueWithResponse(bytes.slice(offset, offset + 20));
+    }
+  }
+
+  async close() {
+    if (this.handleValue) {
+      this.characteristic.removeEventListener("characteristicvaluechanged", this.handleValue);
+    }
+    if (this.handleDrop) {
+      this.device.removeEventListener("gattserverdisconnected", this.handleDrop);
+    }
+    try {
+      await this.characteristic.stopNotifications();
+    } catch (_e) {
+      // The link may already be gone, which is the usual way this is reached.
+    }
+    this.device.gatt?.disconnect();
   }
 }
 
@@ -664,8 +808,11 @@ class ZenConfigClient {
     this.pending = null; // { resolve, reject, expectedCommand }
   }
 
-  static async requestAndOpen() {
-    const Transport = activeTransportClass();
+  /** @p Preferred names the carrier to use. Left out, the best one this
+   *  browser offers is chosen, which is the cable: it needs no pairing and no
+   *  chooser dance, so it stays the default. */
+  static async requestAndOpen(Preferred) {
+    const Transport = Preferred || activeTransportClass();
     if (!Transport) {
       throw new Error("このブラウザはWeb Serialに対応していません（Chrome/Edgeをお使いください）");
     }
