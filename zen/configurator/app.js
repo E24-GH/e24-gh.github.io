@@ -3054,12 +3054,9 @@ function renderEditorDetail() {
   }
   if (e.kind === "zen_unlock") {
     return `<div class="explain">
-        <div class="trans-art">
-          <div class="a">${svg(ICON.bt, 22, 2)}</div>
-        </div>
+        <div class="unlock-art-key">${svg(ICON.bt, 22, 2)}</div>
         <p>このキーを押すと、<b>パソコンからこのキーボードを見つけられる</b>ようになります。<br>
         押してから1分のあいだだけ、Bluetoothの一覧に出てきます。</p>
-        <p class="ed-sub" style="margin-top:10px">ふだん使っているキーボードは、見つけてもらうための電波を出していません。このキーを押したあとだけ出します。設定を変えられるようになるのも、このキーを押してからです。</p>
       </div>`;
   }
   if (e.kind === "zen_macro") {

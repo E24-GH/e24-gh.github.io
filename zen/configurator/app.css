@@ -825,6 +825,18 @@ input[type="text"] {
   box-shadow: 0 8px 16px -12px rgba(23, 22, 20, .4);
 }
 .trans-art svg { position: absolute; left: 52px; top: 24px; }
+/* The connect key, drawn as the one key it is. Not .trans-art: that stacks
+   two keys to show a layer falling through to the one below, and places its
+   glyph in the gap between them -- which is nowhere, with only one key. The
+   colours are the ones this key wears in the keymap, so the picture and the
+   key look like each other. */
+.unlock-art-key {
+  width: 92px; height: 58px; border-radius: 10px; flex: 0 0 auto;
+  border: 1px solid var(--accent-soft); background: var(--accent-tint);
+  color: var(--accent-ink);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 16px -12px rgba(23, 22, 20, .4);
+}
 .none-art {
   width: 70px; height: 62px; border-radius: 12px; background: var(--fill2); border: 1px solid var(--line);
   display: flex; align-items: center; justify-content: center; color: var(--mute); font-size: 22px; flex: 0 0 auto;
