@@ -36,43 +36,238 @@ const FEATURES = {
   inertia: false,
 };
 
-// --- Physical layout, transcribed from config/info.json (LAYOUT.layout) ----
-const XS = [
-  [0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14],
-  [0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14],
-  [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14],
-  [0, 1, 2, 3, 4, 5, 6, 8, 11, 12, 13, 14],
-];
-const POS = [];
-XS.forEach((xs, r) => xs.forEach((x, c) => POS.push({ row: r, col: c, x, y: r })));
+// --- Local storage ----------------------------------------------------------
 
-// Bindings, transcribed from config/keymap.keymap. Index i corresponds to
-// POS[i]. Used as sample data until a keyboard is connected.
-const TRANS = () => Array(POS.length).fill("&trans");
-const SAMPLE_LAYERS = [
-  ["&kp TAB", "&kp Q", "&kp W", "&kp E", "&kp R", "&kp T", "&kp Y", "&kp U", "&kp I", "&kp O", "&kp P", "&kp BSPC",
-    "&mo 5", "&kp A", "&kp S", "&kp D", "&kp F", "&kp G", "&kp H", "&kp J", "&kp K", "&kp L", "&kp MINUS", "&kp ENTER",
-    "&kp LSHFT", "&kp Z", "&kp X", "&kp C", "&kp V", "&kp B", "&kp DOUBLE_QUOTES", "&kp AT", "&kp N", "&kp M", "&kp COMMA", "&kp DOT", "&kp UP_ARROW", "&mt RSHFT QUESTION",
-    "&mo 2", "&kp ESCAPE", "&kp LEFT_CONTROL", "&kp LALT", "&kp LEFT_COMMAND", "&mo 2", "&kp SPACE", "&kp SPACE", "&mo 3", "&kp LEFT_ARROW", "&kp DOWN_ARROW", "&kp RIGHT_ARROW"],
-  ["&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&mkp LCLK", "&mo 4", "&mkp RCLK", "&trans", "&trans",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp RG(LEFT_BRACKET)", "&mkp MB1", "&mkp MB3", "&mkp MB2", "&kp RG(RIGHT_BRACKET)", "&trans",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp LC(UP_ARROW)", "&trans", "&trans", "&trans", "&trans", "&trans",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
-  ["&kp ESCAPE", "&kp N1", "&kp N2", "&kp N3", "&kp N4", "&kp N5", "&kp N6", "&kp N7", "&kp N8", "&kp N9", "&kp N0", "&kp DELETE",
-    "&trans", "&kp EXCL", "&kp AT", "&kp HASH", "&kp DOLLAR", "&kp PRCNT", "&kp CARET", "&kp AMPERSAND", "&kp ASTRK", "&kp LEFT_PARENTHESIS", "&kp RIGHT_PARENTHESIS", "&trans",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp TILDE", "&kp LEFT_BRACE", "&kp RIGHT_BRACE", "&kp LEFT_BRACKET", "&kp RIGHT_BRACKET", "&kp SLASH",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
-  ["&trans", "&kp F1", "&kp F2", "&kp F3", "&kp F4", "&kp F5", "&trans", "&kp FSLH", "&kp ASTRK", "&kp KP_NUMBER_7", "&kp KP_NUMBER_8", "&kp KP_NUMBER_9",
-    "&trans", "&kp F6", "&kp F7", "&kp F8", "&kp F9", "&kp F10", "&kp HOME", "&trans", "&kp MINUS", "&kp KP_NUMBER_4", "&kp KP_NUMBER_5", "&kp KP_NUMBER_6",
-    "&trans", "&kp F11", "&kp F12", "&out OUT_USB", "&out OUT_BLE", "&bt BT_NXT", "&bt BT_CLR_ALL", "&trans", "&kp END", "&trans", "&kp GRAVE", "&kp KP_NUMBER_1", "&kp KP_NUMBER_2", "&kp KP_NUMBER_3",
-    "&bt BT_SEL 0", "&bt BT_SEL 1", "&bt BT_SEL 2", "&bt BT_SEL 3", "&bt BT_SEL 4", "&trans", "&trans", "&trans", "&trans", "&kp KP_NUMBER_0", "&kp DOT", "&kp EQUAL"],
-  TRANS(),
-  ["&kp ESC", "&kp F1", "&kp F2", "&kp F3", "&kp F4", "&kp F5", "&kp F6", "&kp F7", "&kp F8", "&kp F9", "&kp F10", "&kp F12",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&zen_unlock",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans",
-    "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
-  TRANS(),
-];
+const LS = {
+  theme: "zen-configurator-theme",
+  layerNames: "zen-configurator-layer-names",
+  profiles: "zen-configurator-profiles",
+  keymapPath: "zen-configurator-keymap-path",
+  look: "zen-configurator-look",
+  recents: "zen-configurator-recent-colours",
+  keyboard: "zen-configurator-keyboard",
+};
+
+function lsGet(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch (_error) {
+    return fallback;
+  }
+}
+function lsSet(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (_error) {
+    /* private window / quota — the app still works, it just forgets */
+  }
+}
+
+// --- The keyboards this app knows ------------------------------------------
+//
+// Two boards speak the same ZEN1 protocol and are edited here: the split ZEN
+// and the unibody ZEN Uni. Everything that differs between them lives in this
+// table, and the rest of the app reads it through KB -- whichever one is being
+// drawn at the moment.
+//
+// Which one that is comes from the keyboard itself. GET_KEYMAP_META reports
+// how many key positions it has, and the two counts differ (50 and 46), so
+// keyboardForCount() reads it off that. Nothing is taken from the keyboard's
+// name: the owner can change it, and an older firmware may not send one.
+
+/** Key positions for a board described row by row as the x of each key.
+ *
+ * x is the column the key sits in on the real board, which is not the same as
+ * its index in the row: the split's thumb row skips columns, and the Uni's
+ * leaves a two-column hole where the trackball is. */
+const posOf = (xs) => xs.flatMap((row, y) => row.map((x, col) => ({ row: y, col, x, y })));
+
+const trans = (n) => Array(n).fill("&trans");
+
+const KEYBOARDS = {
+  // --- ZEN (split, 50 keys) -------------------------------------------------
+  zen: {
+    id: "zen",
+    name: "ZEN",
+    // Transcribed from config/info.json (LAYOUT.layout).
+    xs: [
+      [0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14],
+      [0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14],
+      [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14],
+      [0, 1, 2, 3, 4, 5, 6, 8, 11, 12, 13, 14],
+    ],
+    split: true,
+    // Where the right half starts. Keys left of it are drawn on the left
+    // board, in its own 7-column grid; the rest on the right board.
+    rightFrom: 8,
+    // The red arrow caps it ships with, so the colour preview starts right.
+    arrowKeys: [36, 47, 48, 49],
+    // One cqw is one percent of the board's width, and each board here is one
+    // half, so the key units need no adjusting.
+    ku: "1cqw",
+    // Only the split has photographs of its boards to show under an acrylic
+    // plate. Without them the acrylic look falls back to a tinted plate.
+    pcbArt: true,
+    // How the little "press this key" picture is drawn. The two halves are
+    // separate pieces of hardware sitting apart on the desk, and the layout's
+    // own one-column gap does not look like that, so the right half is pushed
+    // over and each half gets a body drawn round it.
+    diagram: { maxX: 14, bodies: [[0, 6], [8, 14]], splitFrom: 8 },
+    // Bindings transcribed from config/keymap.keymap. Index i is POS[i].
+    // Sample data, shown until a keyboard is connected.
+    sample: () => [
+      ["&kp TAB", "&kp Q", "&kp W", "&kp E", "&kp R", "&kp T", "&kp Y", "&kp U", "&kp I", "&kp O", "&kp P", "&kp BSPC",
+        "&mo 5", "&kp A", "&kp S", "&kp D", "&kp F", "&kp G", "&kp H", "&kp J", "&kp K", "&kp L", "&kp MINUS", "&kp ENTER",
+        "&kp LSHFT", "&kp Z", "&kp X", "&kp C", "&kp V", "&kp B", "&kp DOUBLE_QUOTES", "&kp AT", "&kp N", "&kp M", "&kp COMMA", "&kp DOT", "&kp UP_ARROW", "&mt RSHFT QUESTION",
+        "&mo 2", "&kp ESCAPE", "&kp LEFT_CONTROL", "&kp LALT", "&kp LEFT_COMMAND", "&mo 2", "&kp SPACE", "&kp SPACE", "&mo 3", "&kp LEFT_ARROW", "&kp DOWN_ARROW", "&kp RIGHT_ARROW"],
+      ["&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&mkp LCLK", "&mo 4", "&mkp RCLK", "&trans", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp RG(LEFT_BRACKET)", "&mkp MB1", "&mkp MB3", "&mkp MB2", "&kp RG(RIGHT_BRACKET)", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp LC(UP_ARROW)", "&trans", "&trans", "&trans", "&trans", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
+      ["&kp ESCAPE", "&kp N1", "&kp N2", "&kp N3", "&kp N4", "&kp N5", "&kp N6", "&kp N7", "&kp N8", "&kp N9", "&kp N0", "&kp DELETE",
+        "&trans", "&kp EXCL", "&kp AT", "&kp HASH", "&kp DOLLAR", "&kp PRCNT", "&kp CARET", "&kp AMPERSAND", "&kp ASTRK", "&kp LEFT_PARENTHESIS", "&kp RIGHT_PARENTHESIS", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp TILDE", "&kp LEFT_BRACE", "&kp RIGHT_BRACE", "&kp LEFT_BRACKET", "&kp RIGHT_BRACKET", "&kp SLASH",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
+      ["&trans", "&kp F1", "&kp F2", "&kp F3", "&kp F4", "&kp F5", "&trans", "&kp FSLH", "&kp ASTRK", "&kp KP_NUMBER_7", "&kp KP_NUMBER_8", "&kp KP_NUMBER_9",
+        "&trans", "&kp F6", "&kp F7", "&kp F8", "&kp F9", "&kp F10", "&kp HOME", "&trans", "&kp MINUS", "&kp KP_NUMBER_4", "&kp KP_NUMBER_5", "&kp KP_NUMBER_6",
+        "&trans", "&kp F11", "&kp F12", "&out OUT_USB", "&out OUT_BLE", "&bt BT_NXT", "&bt BT_CLR_ALL", "&trans", "&kp END", "&trans", "&kp GRAVE", "&kp KP_NUMBER_1", "&kp KP_NUMBER_2", "&kp KP_NUMBER_3",
+        "&bt BT_SEL 0", "&bt BT_SEL 1", "&bt BT_SEL 2", "&bt BT_SEL 3", "&bt BT_SEL 4", "&trans", "&trans", "&trans", "&trans", "&kp KP_NUMBER_0", "&kp DOT", "&kp EQUAL"],
+      trans(50),
+      ["&kp ESC", "&kp F1", "&kp F2", "&kp F3", "&kp F4", "&kp F5", "&kp F6", "&kp F7", "&kp F8", "&kp F9", "&kp F10", "&kp F12",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&zen_unlock",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
+      trans(50),
+    ],
+  },
+
+  // --- ZEN Uni (unibody, 46 keys) -------------------------------------------
+  uni: {
+    id: "uni",
+    name: "ZEN Uni",
+    // Transcribed from boards/shields/zen_uni/zen_uni-layouts.dtsi. Three full
+    // rows of twelve, then a thumb row of ten: columns 6 and 7 of that row are
+    // where the trackball sits, not keys that happen to be missing.
+    xs: [
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      [0, 1, 2, 3, 4, 5, 8, 9, 10, 11],
+    ],
+    split: false,
+    rightFrom: null,
+    arrowKeys: [34, 43, 44, 45],
+    // One board, twelve columns wide instead of seven, so a cqw buys a little
+    // over half as much key. Scaling the unit down by the same amount keeps
+    // the text, radii and shadows the size they are on a split half; see --ku
+    // in app.css for the arithmetic.
+    ku: ".6cqw",
+    pcbArt: false,
+    // One body, and the hole in the thumb row drawn as what it is.
+    diagram: { maxX: 11, bodies: [[0, 11]], splitFrom: null, ball: { x: 6, y: 3, span: 2 } },
+    // Bindings transcribed from config/zen_uni.keymap.
+    sample: () => [
+      ["&kp TAB", "&kp Q", "&kp W", "&kp E", "&kp R", "&kp T", "&kp Y", "&kp U", "&kp I", "&kp O", "&kp P", "&kp BSPC",
+        "&mo 5", "&kp A", "&kp S", "&kp D", "&kp F", "&kp G", "&kp H", "&kp J", "&kp K", "&kp L", "&kp MINUS", "&kp ENTER",
+        "&kp LSHFT", "&kp Z", "&kp X", "&kp C", "&kp V", "&kp B", "&kp N", "&kp M", "&kp COMMA", "&kp DOT", "&kp UP_ARROW", "&mt RSHFT QUESTION",
+        "&mo 2", "&kp ESCAPE", "&kp LEFT_CONTROL", "&kp LALT", "&kp LEFT_COMMAND", "&kp SPACE", "&mo 3", "&kp LEFT_ARROW", "&kp DOWN_ARROW", "&kp RIGHT_ARROW"],
+      ["&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&mkp LCLK", "&mo 4", "&mkp RCLK", "&trans", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp RG(LEFT_BRACKET)", "&mkp MB1", "&mkp MB3", "&mkp MB2", "&kp RG(RIGHT_BRACKET)", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp LC(UP_ARROW)", "&trans", "&trans", "&trans", "&trans", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
+      ["&kp ESCAPE", "&kp N1", "&kp N2", "&kp N3", "&kp N4", "&kp N5", "&kp N6", "&kp N7", "&kp N8", "&kp N9", "&kp N0", "&kp DELETE",
+        "&trans", "&kp EXCL", "&kp AT", "&kp HASH", "&kp DOLLAR", "&kp PRCNT", "&kp CARET", "&kp AMPERSAND", "&kp ASTRK", "&kp LEFT_PARENTHESIS", "&kp RIGHT_PARENTHESIS", "&trans",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&kp TILDE", "&kp LEFT_BRACE", "&kp RIGHT_BRACE", "&kp LEFT_BRACKET", "&kp RIGHT_BRACKET", "&kp SLASH",
+        "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans", "&trans"],
+      ["&bootloader", "&kp F1", "&kp F2", "&kp F3", "&kp F4", "&kp F5", "&trans", "&kp FSLH", "&kp ASTRK", "&kp KP_NUMBER_7", "&kp KP_NUMBER_8", "&kp KP_NUMBER_9",
+        "&trans", "&kp F6", "&kp F7", "&kp F8", "&kp F9", "&kp F10", "&kp HOME", "&trans", "&kp MINUS", "&kp KP_NUMBER_4", "&kp KP_NUMBER_5", "&kp KP_NUMBER_6",
+        "&zen_unlock", "&kp F11", "&kp F12", "&out OUT_USB", "&out OUT_BLE", "&bt BT_NXT", "&kp END", "&trans", "&kp GRAVE", "&kp KP_NUMBER_1", "&kp KP_NUMBER_2", "&kp KP_NUMBER_3",
+        "&bt BT_SEL 0", "&bt BT_SEL 1", "&bt BT_SEL 2", "&bt BT_SEL 3", "&bt BT_SEL 4", "&trans", "&trans", "&kp KP_NUMBER_0", "&kp DOT", "&kp EQUAL"],
+      trans(46),
+      ["&kp ESC", "&kp F1", "&kp F2", "&kp F3", "&kp F4", "&kp F5", "&kp F6", "&kp F7", "&kp F8", "&kp F9", "&kp F10", "&kp F12",
+        ...trans(12), ...trans(12), ...trans(10)],
+    ],
+  },
+};
+
+for (const kb of Object.values(KEYBOARDS)) {
+  kb.pos = posOf(kb.xs);
+  kb.keyCount = kb.pos.length;
+  // A sample layer that is the wrong length would silently draw a board with
+  // holes in it, so the transcription is checked once, here, rather than
+  // discovered later as a missing key.
+  for (const [i, layer] of kb.sample().entries()) {
+    if (layer.length !== kb.keyCount) {
+      throw new Error(`${kb.id} sample layer ${i}: ${layer.length} bindings for ${kb.keyCount} keys`);
+    }
+  }
+}
+
+/** The keyboard being drawn, and its key positions.
+ *
+ * POS is kept as its own binding rather than read through KB everywhere: it is
+ * the hottest thing in the render path, and the two always change together.
+ * Both are reassigned only by setKeyboard(). */
+let KB = KEYBOARDS[lsGet(LS.keyboard, "zen")] ?? KEYBOARDS.zen;
+let POS = KB.pos;
+
+function setKeyboard(id) {
+  if (!KEYBOARDS[id] || KB.id === id) return false;
+  const was = KB;
+  KB = KEYBOARDS[id];
+  POS = KB.pos;
+  // So the next visit opens on the board this owner actually has. Without it
+  // every reload starts on the split ZEN and a Uni owner sees a keyboard that
+  // is not theirs until they connect.
+  lsSet(LS.keyboard, id);
+
+  // The selection is an index into POS. Carrying one past the end of a
+  // smaller board would leave the editor reading a key that is not there.
+  if (state && state.sel >= KB.keyCount) {
+    state.sel = 0;
+    state.active = false;
+  }
+
+  // The red arrow caps are a property of the board, not of the owner's taste,
+  // so they follow it -- but only while they are still the default. Once
+  // someone has painted anything of their own, the paint is theirs and gets
+  // left alone, even if it now names keys this board does not have.
+  const paint = state?.look?.paint ?? {};
+  const keys = Object.keys(paint);
+  const untouched = keys.length === was.arrowKeys.length
+    && was.arrowKeys.every((i) => paint[i] === ARROW_CAP);
+  if (untouched) {
+    // Not setLook(), which renders: this runs part-way through a change of
+    // board, with the keymap still the old one's, and a render here would be
+    // of a state that is true of neither. The caller renders when it is done.
+    state.look = { ...state.look, paint: arrowPaint() };
+    saveLook();
+  }
+  return true;
+}
+
+/** Which keyboard has this many keys, or null for a count neither has.
+ *
+ * Deliberately not a fallback to the ZEN: drawing 50 keys for a board that
+ * reported 46 would put every binding after the first row under the wrong
+ * key, which is worse than saying nothing. */
+const keyboardForCount = (n) =>
+  Object.values(KEYBOARDS).find((kb) => kb.keyCount === n)?.id ?? null;
+
+/** Where a key is, in words. The split has two halves to name; the Uni is one
+ *  board, where "left hand" would be a guess about how someone types. */
+function keyWhere(index) {
+  const p = POS[index];
+  const left = KB.split && p.x < KB.rightFrom;
+  const colN = left || !KB.split ? p.x + 1 : p.x - KB.rightFrom + 1;
+  return {
+    p, left, colN,
+    rowN: p.y + 1,
+    hand: KB.split ? (left ? "左手" : "右手") : "",
+  };
+}
+
 
 /* Layer 4 is not a free layer. The right half's input listener has a
    `scroller { layers = <4>; }` child (boards/shields/zen/zen_right.overlay),
@@ -240,16 +435,33 @@ const ROLES = [
   { id: "out", label: "USB / Bluetooth 切替", sub: "キー入力の送り先" },
   // Only offered when the keyboard has macro slots; see rolesForKeyboard().
   { id: "zen_macro", label: "マクロを実行", sub: "決めておいたキーを順に送る", needsMacro: true },
-  // Only where the firmware can be locked, which is where it can be reached
-  // over Bluetooth at all.
+  // Needs firmware that can be locked, which is the same firmware that can be
+  // reached over Bluetooth at all. Older firmware gets it greyed out rather
+  // than removed; see roleUnavailable().
   { id: "zen_unlock", label: "Bluetoothの接続キー", sub: "このキーを押すとパソコンから見つけてもらえる", needsLock: true },
   { id: "trans", label: "下のレイヤーと同じ", sub: "このレイヤーでは何も決めない" },
   { id: "none", label: "何もしない", sub: "キーを無効にする" },
 ];
 
-const rolesForKeyboard = () =>
-  ROLES.filter((r) => (!r.needsMacro || state.macroRuntime) &&
-                      (!r.needsLock || state.status?.supportsLock !== false));
+// Macros are different from the rest: they need slots and an editor tab that
+// only exist on a live connection, so with none there is nothing to offer.
+const rolesForKeyboard = () => ROLES.filter((r) => !r.needsMacro || state.macroRuntime);
+
+/** Why this role cannot be chosen right now, or "" when it can.
+ *
+ * The connect key is greyed out rather than dropped from the list. It used to
+ * be dropped, and someone who had read that the key exists had no way to tell
+ * whether they were looking in the wrong place or needed to do something --
+ * which is exactly the question that reached us. A reason answers it.
+ *
+ * `supportsLock` is undefined, not false, on firmware too old to answer
+ * GET_STATUS at all. That is older still, so it belongs on the same side:
+ * offering the role there would only produce a failed save. With nothing
+ * connected there is no firmware to judge, and the list stays complete. */
+function roleUnavailable(r) {
+  if (!r.needsLock || !state.client) return "";
+  return state.status?.supportsLock ? "" : "キーボードのファームウェアを更新すると使えます";
+}
 
 const MOUSE_BODY = "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5M7 9h10";
 const MOUSE_OPTS = [
@@ -364,15 +576,17 @@ const ACRYLS = [
   ["アクア", "#3FB7C9"], ["ブルー", "#3D7BD9"], ["パープル", "#8C6FD1"], ["ピンク", "#E58BB0"],
 ];
 
-// The four arrow keys ship with red caps, so they start painted.
-const ARROW_KEYS = [36, 47, 48, 49];
+// The four arrow keys ship with red caps, so they start painted. Which
+// positions those are is a property of the board, so it comes from KB; the
+// colour is the same on both.
 const ARROW_CAP = "#D9483B";
+const arrowPaint = () => Object.fromEntries(KB.arrowKeys.map((i) => [i, ARROW_CAP]));
 const DEFAULT_LOOK = {
   model: "white", bumper: "#9CA3AE", cap: "#F4F4F2", ball: "#F4F4F2",
   // The top plate is either painted (`plate`) or acrylic (`tint`, "NONE" for
   // untinted); `mat` says which of the two is on show.
   mat: "solid", plate: "#F4F4F2", tint: "NONE",
-  paint: Object.fromEntries(ARROW_KEYS.map((i) => [i, ARROW_CAP])),
+  paint: arrowPaint(),
   brush: ARROW_CAP, reflect: true,
 };
 
@@ -456,7 +670,7 @@ function capLook(hex, style) {
     bd: `color-mix(in srgb, ${hex} 86%, #000000)`,
     fg: muted ? `color-mix(in srgb, ${legend} 38%, transparent)` : legend,
     tagFg: `color-mix(in srgb, ${legend} 70%, transparent)`,
-    shadow: `inset 0 -.55cqw 0 rgba(0,0,0,.06), 0 .45cqw 0 color-mix(in srgb, ${hex} 68%, #000000), 0 1.2cqw 1.6cqw -1cqw rgba(23,22,20,.35)`,
+    shadow: `inset 0 calc(var(--ku) * -.55) 0 rgba(0,0,0,.06), 0 calc(var(--ku) * .45) 0 color-mix(in srgb, ${hex} 68%, #000000), 0 calc(var(--ku) * 1.2) calc(var(--ku) * 1.6) calc(var(--ku) * -1) rgba(23,22,20,.35)`,
   };
 }
 const validHex = (h) => /^#?[0-9A-Fa-f]{6}$/.test((h || "").trim());
@@ -495,33 +709,6 @@ function onAccentFor(hex) {
   });
   const L = 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
   return L > 0.42 ? "#171614" : "#FFFFFF";
-}
-
-// --- Local storage ----------------------------------------------------------
-
-const LS = {
-  theme: "zen-configurator-theme",
-  layerNames: "zen-configurator-layer-names",
-  profiles: "zen-configurator-profiles",
-  keymapPath: "zen-configurator-keymap-path",
-  look: "zen-configurator-look",
-  recents: "zen-configurator-recent-colours",
-};
-
-function lsGet(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw === null ? fallback : JSON.parse(raw);
-  } catch (_error) {
-    return fallback;
-  }
-}
-function lsSet(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch (_error) {
-    /* private window / quota — the app still works, it just forgets */
-  }
 }
 
 // --- Pointer settings -------------------------------------------------------
@@ -617,6 +804,14 @@ const state = {
   // Device.
   client: null,
   liveKeymap: false,
+  // Why not, in words, for the places that have to say so. Empty whenever
+  // liveKeymap is true, or when nothing is connected and the question of
+  // which keyboard cannot arise.
+  noKeymapReason: "",
+  // The key count a connected keyboard reported when it matches no board in
+  // KEYBOARDS; null otherwise. Everything indexed by key position is off for
+  // the session, because the indexes mean nothing here.
+  unknownBoard: null,
   status: null,
   statusInterval: null,
   // The keyboard's Bluetooth profiles, or null when this firmware has none to
@@ -910,7 +1105,7 @@ function setAccentLive(hex) {
 }
 
 function sampleKeymap() {
-  return SAMPLE_LAYERS.map((bindings, i) => ({
+  return KB.sample().map((bindings, i) => ({
     name: `layer_${i}`, label: `Layer ${i}`, layerId: i, bindings: bindings.slice(),
   }));
 }
@@ -1226,17 +1421,39 @@ async function connect(kind) {
     state.client = await ZenConfigClient.requestAndOpen(ble ? WebBluetoothTransport : undefined);
     state.transportKind = ble ? "ble" : "usb";
 
+    // Facts about the keyboard that just left, if connect() was reached
+    // without a disconnect in between. Everything below either sets them or
+    // relies on them being clear.
+    state.unknownBoard = null;
+    state.noKeymapReason = "";
+
     // A split peripheral answers GET_KEYMAP_META with "not supported" — it
     // genuinely has no local keymap. That is not a connection failure:
     // pointer settings and status still work, which is exactly what you want
     // when the halves are not talking to each other.
     try {
       const meta = await state.client.getKeymapMeta();
-      if (meta.keyPositionCount !== POS.length) {
-        console.warn(`key position count mismatch: device ${meta.keyPositionCount}, UI ${POS.length}`);
+      // Which board this is. The key count is the only thing that says so
+      // which the owner cannot change -- the keyboard's name is theirs to
+      // rename, and older firmware does not report a model at all.
+      const id = keyboardForCount(meta.keyPositionCount);
+      if (id) {
+        setKeyboard(id);
+        await readKeymap();
+        state.liveKeymap = true;
+        state.noKeymapReason = "";
+      } else {
+        // Every key index in this app is an index into POS, and POS belongs to
+        // a board this is not. Reading would lay someone else's layout over
+        // the drawing; writing would send the owner's change to whichever key
+        // happens to share an index. The pointer, Bluetooth and status tabs
+        // are position-free, so the rest of the session is still worth having.
+        console.warn(`unknown board: ${meta.keyPositionCount} key positions`);
+        state.liveKeymap = false;
+        state.unknownBoard = meta.keyPositionCount;
+        state.noKeymapReason =
+          `このキーボード（${meta.keyPositionCount} キー）にはまだ対応していないため、キー配置は編集できません`;
       }
-      await readKeymap();
-      state.liveKeymap = true;
       state.layer = 0;
       state.active = false;
     } catch (error) {
@@ -1245,6 +1462,7 @@ async function connect(kind) {
       if (error instanceof DeviceNotAnsweringError) throw error;
       console.warn("no keymap on this device, continuing without one:", error);
       state.liveKeymap = false;
+      state.noKeymapReason = "この個体はキーマップを持たないため編集できません（左手側）";
       state.active = false;
     }
 
@@ -1268,8 +1486,11 @@ async function connect(kind) {
     }
     // Shipping firmware has no editable combos and answers "unknown command",
     // which leaves comboRuntime null and the combo tab on the keymap file.
+    // A board we cannot draw is left there too: a combo is a list of key
+    // positions, picked by clicking the drawing, so it is the keymap problem
+    // again in a second place.
     try {
-      state.comboRuntime = await state.client.getComboMeta();
+      state.comboRuntime = state.unknownBoard ? null : await state.client.getComboMeta();
     } catch (_error) {
       state.comboRuntime = null;
     }
@@ -1298,6 +1519,9 @@ async function connect(kind) {
     track("connect_success", {
       transport: ble ? "ble" : "usb",
       keymap: state.liveKeymap ? "yes" : "no",
+      // The only way an unsupported board ever gets reported: nobody files a
+      // bug for a keyboard the app has never claimed to support.
+      board: state.unknownBoard ? `unknown-${state.unknownBoard}` : KB.id,
       combo: state.comboRuntime ? "runtime" : "file",
       macro: state.macroRuntime ? "runtime" : "none",
       role: state.status?.role ?? "unknown",
@@ -1308,7 +1532,7 @@ async function connect(kind) {
     state.bleIntro = false;
     toast(state.liveKeymap
       ? "キーボードから今の設定を読み込みました"
-      : "接続しました（この個体はキーマップを持ちません・左手側）");
+      : `接続しました。${state.noKeymapReason}`, !state.liveKeymap);
   } catch (error) {
     console.error(error);
     // The port is open even though the handshake failed. Left that way it
@@ -1427,6 +1651,8 @@ async function disconnect() {
   state.client = null;
   state.transportKind = null;
   state.liveKeymap = false;
+  state.noKeymapReason = "";
+  state.unknownBoard = null;
   state.status = null;
   state.bleProfiles = null;
   state.keymap = sampleKeymap();
@@ -1484,7 +1710,7 @@ async function writeBinding(bindingString) {
   const trimmed = (bindingString || "").trim() || "&trans";
 
   if (state.client && !state.liveKeymap) {
-    toast("この個体はキーマップを持たないため編集できません（左手側）", true);
+    toast(state.noKeymapReason, true);
     render();
     return;
   }
@@ -2144,10 +2370,14 @@ function loadPresets() {
 }
 
 function presetMeta(preset) {
-  if (!preset.savedAt) return "保存済み";
+  const from = snapshotKeyboard(preset.data ?? {});
+  // Only when it is not this board: naming the board on every row would be
+  // noise for the owner of one keyboard, which is nearly everyone.
+  const board = from === KB.id ? "" : `${from ? KEYBOARDS[from].name : "別のキーボード"}・`;
+  if (!preset.savedAt) return `${board}保存済み`;
   const d = new Date(preset.savedAt);
-  if (Number.isNaN(d.getTime())) return "保存済み";
-  return `${d.getMonth() + 1}月${d.getDate()}日に保存`;
+  if (Number.isNaN(d.getTime())) return `${board}保存済み`;
+  return `${board}${d.getMonth() + 1}月${d.getDate()}日に保存`;
 }
 
 /** Everything a backup has to carry to put the keyboard back as it was.
@@ -2159,6 +2389,10 @@ function presetMeta(preset) {
 function snapshot() {
   return {
     formatVersion: 2,
+    // Which board this came off. A snapshot is a list of bindings by position,
+    // and the same position means a different key on each board, so without
+    // this a restore cannot tell "yours" from "someone else's".
+    keyboard: KB.id,
     keymap: state.keymap.map((l) => ({ name: l.name, layerId: l.layerId, bindings: l.bindings.slice() })),
     pointer: pickWire(state.pointer),
     combos: state.comboLive && state.combos ? copyCombos(state.combos) : null,
@@ -2191,7 +2425,30 @@ function deletePreset(name) {
  * restore. Nothing is written to flash — the save bar still gates that, so a
  * bad restore can be undone with 元に戻す.
  */
+/** Which board a snapshot came off, or null if it matches none.
+ *
+ * Snapshots written before there was a second board carry no `keyboard`, so
+ * fall back to the key count, which is as reliable: it is what identifies the
+ * board on the wire too. */
+function snapshotKeyboard(data) {
+  if (data.keyboard && KEYBOARDS[data.keyboard]) return data.keyboard;
+  const n = data.keymap?.[0]?.bindings?.length;
+  return n === undefined ? null : keyboardForCount(n);
+}
+
 async function applySnapshot(data, label) {
+  // Positions are matched index to index below. On the wrong board that writes
+  // real bindings to the wrong keys instead of failing -- and the first two
+  // rows have the same key count on both boards, so nothing further on would
+  // even look odd. Refusing is the only honest answer.
+  const from = snapshotKeyboard(data);
+  if (from !== KB.id) {
+    const name = from ? KEYBOARDS[from].name : "別のキーボード";
+    toast(`${label}は${name}のものです。${KB.name}には読み込めません`, true);
+    render();
+    return;
+  }
+
   state.busy = true;
   render();
   try {
@@ -2422,7 +2679,8 @@ function switchHtml(on, action) {
 // --- Render: header ---------------------------------------------------------
 
 /** The half we are plugged into. Right on every shipping build; left on an
- *  LCD build, where the display takes the spi0 the trackball would use. */
+ *  LCD build, where the display takes the spi0 the trackball would use.
+ *  Meaningless on a unibody board, which is why nothing asks on one. */
 function thisSide() {
   const s = state.status;
   if (s?.side) return s.side;
@@ -2436,8 +2694,15 @@ function sideLabel(side) {
   return side === "left" ? "左手" : "右手";
 }
 
+/** What to put in the battery readouts, or null for a board that has none.
+ *
+ * The Uni runs off one alkaline cell through a boost converter. The converter
+ * holds its output steady as the cell drains, so the ADC sees a flat voltage
+ * and there is no charge to report -- the firmware answers 0xFF, and this
+ * answers null, rather than either of them inventing a percentage. */
 function batteries() {
   const s = state.status;
+  if (!KB.split) return null;
   if (!state.client || !s) return { left: null, right: null };
   // Keyed off which half is plugged in, not off the role: reading the role as
   // "central means right" put the two batteries the wrong way round on an LCD
@@ -2508,7 +2773,7 @@ function renderHeader() {
                 </div>`}
           </div>
         </div>
-        <span class="conn-rule"></span>
+        ${bat ? `<span class="conn-rule"></span>
         <div class="conn-seg">
           <div>
             <div class="conn-label">電池</div>
@@ -2517,7 +2782,7 @@ function renderHeader() {
               <span class="bat"><span class="bat-side">右</span>${batterySvg(bat.right)}<span class="bat-pct">${bat.right == null ? "--" : bat.right + "%"}</span></span>
             </div>
           </div>
-        </div>
+        </div>` : ""}
       </div>`
     : `<div class="disconn-card">
         <svg viewBox="0 0 64 28" width="52" height="23" fill="none" stroke="var(--ink3)" stroke-width="1.6" stroke-linejoin="round">
@@ -2526,7 +2791,7 @@ function renderHeader() {
         </svg>
         <div style="min-width:0">
           <div class="disconn-title">キーボードがつながっていません</div>
-          <div class="disconn-sub">右手側をUSBケーブルでパソコンにつなぐか、Bluetoothでつないでください</div>
+          <div class="disconn-sub">${KB.split ? "右手側を" : ""}USBケーブルでパソコンにつなぐか、Bluetoothでつないでください</div>
         </div>
       </div>`;
 
@@ -2627,7 +2892,7 @@ function renderPresetPanel() {
                 </div>
                 <div class="preset-meta">${esc(presetMeta(p))}</div>
               </div>
-              <button type="button" class="btn-sm" ${act("preset-apply", p.name)}>読み込む</button>
+              <button type="button" class="btn-sm" ${act("preset-apply", p.name)} ${snapshotKeyboard(p.data ?? {}) === KB.id ? "" : "disabled"}>読み込む</button>
               <button type="button" class="preset-del" ${act("preset-delete", p.name)} title="削除" aria-label="削除">${svg(ICON.trash + "M10 11v6M14 11v6", 14)}</button>
             </div>`).join("")}
       </div>
@@ -2705,10 +2970,10 @@ function renderRail(counts) {
 
 function keyFontSize(main) {
   const glyph = main.length === 1 && !/[A-Za-z0-9]/.test(main);
-  if (glyph) return "4cqw";
-  if (main.length <= 2) return "3.5cqw";
-  if (main.length <= 4) return "2.7cqw";
-  return "2.2cqw";
+  if (glyph) return "calc(var(--ku) * 4)";
+  if (main.length <= 2) return "calc(var(--ku) * 3.5)";
+  if (main.length <= 4) return "calc(var(--ku) * 2.7)";
+  return "calc(var(--ku) * 2.2)";
 }
 
 /** The tint, laid over whatever is beneath it, as one flat CSS layer.
@@ -2755,8 +3020,10 @@ function boardLook() {
   const use = state.tab === "color" || L.reflect;
   const { mat, acryl, frost, plate, tint } = plateOf(L);
   // An acrylic plate shows the board underneath -- but only when the preview
-  // is showing the user's own keyboard at all.
-  const pcb = use && acryl;
+  // is showing the user's own keyboard at all, and only on a board there are
+  // photographs of. Without them an acrylic plate falls back to the tinted
+  // look rather than putting a flat grey where the PCB should be.
+  const pcb = use && acryl && KB.pcbArt;
   // A dark plate needs its inner highlight darkened too, or the white rim of
   // the light theme draws a bright outline around it.
   const dark = !acryl && hexLum(plate) < 0.3;
@@ -2765,20 +3032,24 @@ function boardLook() {
   const cover = MODELS[L.model].plate;
 
   const vars = {
+    // How big a key unit is on this board; see --ku in app.css. Written here
+    // rather than as a class so that the keyboard table stays the one place
+    // that knows a board's proportions.
+    ku: KB.ku,
     // Under acrylic this is what shows through the cut-outs in the board.
     "case-bg": pcb ? "#E9EAEC" : !use ? "var(--acrylic)"
       : `linear-gradient(150deg, color-mix(in srgb, ${plate} 88%, #FFFFFF) 0%, ${plate} 55%, color-mix(in srgb, ${plate} 92%, #FFFFFF) 100%)`,
     bumper: use ? L.bumper : "var(--case-frame)",
     "case-shadow": use && dark
-      ? "inset 0 0 0 1px rgba(255,255,255,.05), inset 0 1px 0 rgba(255,255,255,.07), inset 0 0 0 .8cqw rgba(0,0,0,.18), 0 3cqw 6cqw -3.5cqw rgba(0,0,0,.55)"
-      : "inset 0 0 0 1px var(--case-rim), inset 0 1px 0 var(--glass-hi), inset 0 0 0 .8cqw var(--acrylic-edge), 0 3cqw 6cqw -3.5cqw var(--glass-shadow)",
+      ? "inset 0 0 0 1px rgba(255,255,255,.05), inset 0 1px 0 rgba(255,255,255,.07), inset 0 0 0 calc(var(--ku) * .8) rgba(0,0,0,.18), 0 calc(var(--ku) * 3) calc(var(--ku) * 6) calc(var(--ku) * -3.5) rgba(0,0,0,.55)"
+      : "inset 0 0 0 1px var(--case-rim), inset 0 1px 0 var(--glass-hi), inset 0 0 0 calc(var(--ku) * .8) var(--acrylic-edge), 0 calc(var(--ku) * 3) calc(var(--ku) * 6) calc(var(--ku) * -3.5) var(--glass-shadow)",
     "plate-bg": pcb ? cover : !use ? "var(--fill)" : `color-mix(in srgb, ${plate} 84%, #FFFFFF)`,
     "plate-bd": pcb ? (L.model === "black" ? "rgba(255,255,255,.08)" : "rgba(21,27,43,.10)")
       : !use ? "var(--line)" : dark ? "rgba(255,255,255,.07)" : "rgba(21,27,43,.08)",
     // Over acrylic the cover is lifted off the plate rather than flush with it.
     "cover-shadow": pcb
-      ? "inset 0 -.4cqw 0 rgba(0,0,0,.06), 0 .4cqw 1cqw -.4cqw rgba(21,27,43,.35)"
-      : "inset 0 -.4cqw 0 rgba(0,0,0,.05)",
+      ? "inset 0 calc(var(--ku) * -.4) 0 rgba(0,0,0,.06), 0 calc(var(--ku) * .4) calc(var(--ku) * 1) calc(var(--ku) * -.4) rgba(21,27,43,.35)"
+      : "inset 0 calc(var(--ku) * -.4) 0 rgba(0,0,0,.05)",
     "housing-bg": pcb ? (frost ? "rgba(236,238,241,.78)" : "rgba(236,238,241,.55)")
       : !use ? "var(--fill)" : `color-mix(in srgb, ${plate} 90%, #FFFFFF)`,
     "housing-bd": pcb ? "rgba(255,255,255,.55)"
@@ -2799,24 +3070,24 @@ function boardLook() {
 /** Background, legend and shadow for one key, in the order they win:
  *  selection beats everything, then the painted cap, then the binding style. */
 function keyLook(d, selected, index, useLook) {
-  const CAP = "inset 0 -.55cqw 0 rgba(23,22,20,.05), 0 .45cqw 0 var(--cap-edge), 0 1.2cqw 1.6cqw -1cqw rgba(23,22,20,.35)";
+  const CAP = "inset 0 calc(var(--ku) * -.55) 0 rgba(23,22,20,.05), 0 calc(var(--ku) * .45) 0 var(--cap-edge), 0 calc(var(--ku) * 1.2) calc(var(--ku) * 1.6) calc(var(--ku) * -1) rgba(23,22,20,.35)";
   if (selected) {
     return {
       bg: "var(--accent)", fg: "var(--on-accent)", bd: "var(--accent-ink)", bs: "solid",
       tagFg: "rgba(255,255,255,.85)",
-      shadow: "inset 0 -.55cqw 0 rgba(0,0,0,.08), 0 .45cqw 0 var(--accent-ink), 0 1.4cqw 2cqw -1cqw color-mix(in srgb, var(--accent) 60%, transparent)",
+      shadow: "inset 0 calc(var(--ku) * -.55) 0 rgba(0,0,0,.08), 0 calc(var(--ku) * .45) 0 var(--accent-ink), 0 calc(var(--ku) * 1.4) calc(var(--ku) * 2) calc(var(--ku) * -1) color-mix(in srgb, var(--accent) 60%, transparent)",
     };
   }
   if (useLook) return capLook(state.look.paint[index] || state.look.cap, d.style);
-  if (ARROW_KEYS.includes(index)) {
+  if (KB.arrowKeys.includes(index)) {
     return {
       bg: "var(--cap-orange)", fg: "#FFFFFF", bd: "var(--cap-orange-bd)", bs: "solid",
       tagFg: "rgba(255,255,255,.85)",
-      shadow: "inset 0 -.55cqw 0 rgba(0,0,0,.06), 0 .45cqw 0 var(--cap-orange-edge), 0 1.2cqw 1.6cqw -1cqw rgba(23,22,20,.35)",
+      shadow: "inset 0 calc(var(--ku) * -.55) 0 rgba(0,0,0,.06), 0 calc(var(--ku) * .45) 0 var(--cap-orange-edge), 0 calc(var(--ku) * 1.2) calc(var(--ku) * 1.6) calc(var(--ku) * -1) rgba(23,22,20,.35)",
     };
   }
   if (d.style === "trans") return { bg: "var(--fill)", fg: "var(--mute)", bd: "var(--line-strong)", bs: "dashed", tagFg: "var(--ink3)", shadow: "none" };
-  if (d.style === "none") return { bg: "var(--fill2)", fg: "var(--mute)", bd: "var(--line)", bs: "solid", tagFg: "var(--ink3)", shadow: "inset 0 .4cqw .8cqw rgba(23,22,20,.06)" };
+  if (d.style === "none") return { bg: "var(--fill2)", fg: "var(--mute)", bd: "var(--line)", bs: "solid", tagFg: "var(--ink3)", shadow: "inset 0 calc(var(--ku) * .4) calc(var(--ku) * .8) rgba(23,22,20,.06)" };
   if (d.style === "special") return { bg: "var(--accent-tint)", fg: "var(--ink)", bd: "var(--accent-soft)", bs: "solid", tagFg: "var(--accent-ink)", shadow: CAP.replace("var(--cap-edge)", "var(--accent-soft)") };
   return { bg: "var(--surface)", fg: "var(--ink)", bd: "var(--line)", bs: "solid", tagFg: "var(--ink3)", shadow: CAP };
 }
@@ -2839,8 +3110,9 @@ function renderBoards() {
     const look = keyLook(d, sel, i, !sel && board.use);
     const changed = !colorMode && savedLayer && binding !== savedLayer.bindings[i];
     const nums = comboMode ? layerCombos.map((c, ci) => (c.keyPositions.includes(i) ? String(ci + 1) : null)).filter(Boolean) : [];
+    const { left, colN } = keyWhere(i);
     const style = [
-      `grid-area:${p.y + 1} / ${p.x <= 6 ? p.x + 1 : p.x - 7}`,
+      `grid-area:${p.y + 1} / ${colN}`,
       `font-size:${keyFontSize(d.main)}`,
       `background:${look.bg}`, `color:${look.fg}`,
       `border-color:${look.bd}`, `border-style:${look.bs}`,
@@ -2848,7 +3120,7 @@ function renderBoards() {
     ].join(";");
     const title = colorMode ? "クリックするとこのキーを塗ります" : sentence(binding);
     return {
-      left: p.x <= 6,
+      left,
       html: `<button type="button" class="key" style="${style}" title="${esc(title)}" ${act("key", String(i))}>
           ${d.tag ? `<span class="key-tag" style="color:${look.tagFg}">${esc(d.tag)}</span>` : ""}
           <span class="key-main">${esc(d.main)}</span>
@@ -2866,6 +3138,27 @@ function renderBoards() {
     ? `<div class="pcb pcb-${side}" aria-hidden="true"></div><div class="pcb pcb-sheen" aria-hidden="true"></div>`
     : "");
 
+  const trackball = `<button type="button" class="tb" ${act("tab", "pointer")} title="マウス操作の設定へ">
+            <span class="tb-socket"><span class="tb-ball"></span></span>
+          </button>`;
+
+  // One board, so no halves to label and no second battery to show. The Uni
+  // runs off a single alkaline cell through a boost converter, which hides the
+  // cell's voltage from the ADC -- the firmware answers "unknown" rather than
+  // invent a percentage, and the preview says nothing rather than show "--%"
+  // in a slot that will never fill.
+  if (!KB.split) {
+    return `<div class="boards">
+      <div class="board-wrap board-wrap-uni">
+        <div class="board board-uni" style="${board.style}">
+          ${keys.map((k) => k.html).join("")}
+          ${trackball}
+        </div>
+        <div class="board-label">${esc(KB.name)}</div>
+      </div>
+    </div>`;
+  }
+
   return `<div class="boards">
       <div class="board-wrap">
         <div class="board" style="${board.style}">
@@ -2881,9 +3174,7 @@ function renderBoards() {
           ${pcb("r")}
           <div class="plate plate-r"></div>
           ${keys.filter((k) => !k.left).map((k) => k.html).join("")}
-          <button type="button" class="tb" ${act("tab", "pointer")} title="マウス操作の設定へ">
-            <span class="tb-socket"><span class="tb-ball"></span></span>
-          </button>
+          ${trackball}
           ${lcd("r", bat.right)}
         </div>
         <div class="board-label">${sideLabel(thisSide())}<i> · </i>USBでつなぐ側</div>
@@ -2977,10 +3268,10 @@ function renderBoardCard() {
 function renderEditor() {
   const binding = state.keymap[state.layer].bindings[state.sel];
   const d = describe(binding);
-  const p = POS[state.sel];
-  const leftHand = p.x <= 6;
-  const colN = leftHand ? p.x + 1 : p.x - 7;
-  const posText = `${leftHand ? "左手" : "右手"}・レイヤー ${state.layer}`;
+  const { colN, rowN, hand } = keyWhere(state.sel);
+  // The Uni is one board, so there is no half to name -- and guessing which
+  // hand reaches a key would be a claim about how someone types.
+  const posText = `${hand ? hand + "・" : ""}レイヤー ${state.layer}`;
 
   if (!state.active) {
     return `<section class="editor is-idle">
@@ -3002,7 +3293,7 @@ function renderEditor() {
   return `<section class="editor">
       <div class="ed-head">
         <span class="t">選んだキーの役割を決める</span>
-        <span class="pos">${posText} ・ 上から ${p.y + 1} 段目 ・ 左から ${colN} 番目</span>
+        <span class="pos">${posText} ・ 上から ${rowN} 段目 ・ 左から ${colN} 番目</span>
         <button type="button" class="btn-plain" ${act("deselect")}>${svg(ICON.close, 12, 2.4)}選択をやめる</button>
       </div>
       <div class="ed-cols">
@@ -3013,11 +3304,11 @@ function renderEditor() {
               ${d.tag ? `<span class="tag">${esc(d.tag)}</span>` : ""}
               <span class="main" style="font-size:${prevSize}">${esc(d.main)}</span>
             </div>
-            <div class="prev-pos">${posText}<br>上から ${p.y + 1} 段目<br>左から ${colN} 番目</div>
+            <div class="prev-pos">${posText}<br>上から ${rowN} 段目<br>左から ${colN} 番目</div>
           </div>
           <div class="ed-sentence">${esc(sentence(binding))}</div>
           ${state.client && state.liveKeymap ? `<div class="ed-live">${svg(ICON.bolt, 14)}変えるとすぐキーボードで試せます</div>` : ""}
-          ${state.client && !state.liveKeymap ? '<div class="ed-live" style="color:var(--danger)">この個体はキーマップを持たないため編集できません（左手側）</div>' : ""}
+          ${state.client && !state.liveKeymap ? `<div class="ed-live" style="color:var(--danger)">${esc(state.noKeymapReason)}</div>` : ""}
           <div class="ed-adv">
             <button type="button" ${act("advanced")}>${svg(state.advanced ? "M6 15l6-6 6 6" : "M9 6l6 6-6 6", 12, 2.2)}上級者向け：コードで入力</button>
             ${state.advanced ? `<input type="text" value="${esc(binding)}" spellcheck="false" data-raw data-f="raw" />` : ""}
@@ -3026,13 +3317,16 @@ function renderEditor() {
 
         <div class="ed-roles">
           <div class="ed-sub">このキーの役割</div>
-          ${rolesForKeyboard().map((r) => `<button type="button" class="${cls("role", r.id === role && "is-on")}" ${act("role", r.id)}>
-            <span class="role-icon">${svg(ICON[r.id], 16)}</span>
-            <span style="min-width:0">
-              <span class="role-label">${r.label}</span>
-              <span class="role-sub">${r.sub}</span>
-            </span>
-          </button>`).join("")}
+          ${rolesForKeyboard().map((r) => {
+            const why = roleUnavailable(r);
+            return `<button type="button" class="${cls("role", r.id === role && "is-on")}" ${act("role", r.id)} ${why ? "disabled" : ""}>
+              <span class="role-icon">${svg(ICON[r.id], 16)}</span>
+              <span style="min-width:0">
+                <span class="role-label">${r.label}</span>
+                <span class="role-sub">${why || r.sub}</span>
+              </span>
+            </button>`;
+          }).join("")}
         </div>
 
         <div class="ed-detail glass">${renderEditorDetail()}</div>
@@ -3983,17 +4277,15 @@ function unlockKeyLocation() {
  * and reads at a glance. */
 function unlockKeyDiagram(where) {
   const U = 17, GAP = 2.5, PAD = 6;
-  // The halves are separate pieces of hardware sitting apart on the desk.
-  // The layout's own gap is one column wide, which does not look like that,
-  // so the right half is pushed over and each half gets a body drawn round
-  // it -- without the bodies the picture reads as one long grid.
+  const { maxX, bodies, splitFrom, ball } = KB.diagram;
+  // How far apart the two halves are drawn, for a board that has two.
   const SPLIT = 1.6 * U;
-  const xOf = (x) => PAD + x * (U + GAP) + (x >= 8 ? SPLIT : 0);
+  const xOf = (x) => PAD + x * (U + GAP) + (splitFrom != null && x >= splitFrom ? SPLIT : 0);
   const yOf = (y) => PAD + y * (U + GAP);
-  const w = xOf(14) + U + PAD;
+  const w = xOf(maxX) + U + PAD;
   const h = yOf(3) + U + PAD;
 
-  const body = (fromX, toX) =>
+  const body = ([fromX, toX]) =>
     `<rect x="${(xOf(fromX) - PAD).toFixed(1)}" y="0" `
     + `width="${(xOf(toX) + U + PAD - (xOf(fromX) - PAD)).toFixed(1)}" height="${h.toFixed(1)}" `
     + `rx="9" fill="var(--thumb)" stroke="var(--case-frame)" stroke-width="1.2" />`;
@@ -4009,10 +4301,45 @@ function unlockKeyDiagram(where) {
       + `width="${U}" height="${U}" rx="3.5" fill="${fill}"${extra} />`;
   }).join("");
 
+  // The gap in the Uni's thumb row is the trackball, not a missing key.
+  // Drawing it keeps the picture recognisable as the board on the desk.
+  const socket = ball
+    ? `<circle cx="${(xOf(ball.x) + (ball.span * U + (ball.span - 1) * GAP) / 2).toFixed(1)}" `
+      + `cy="${(yOf(ball.y) + U / 2).toFixed(1)}" r="${(U * 0.62).toFixed(1)}" `
+      + `fill="var(--fill)" stroke="var(--cap-edge)" stroke-width="0.8" />`
+    : "";
+
   return `<svg viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" width="100%" style="max-width:360px;height:auto"
        role="img" aria-label="キーボードの図。接続キーの位置を示しています">`
-    + body(0, 6) + body(8, 14) + keys
+    + bodies.map(body).join("") + socket + keys
     + `</svg>`;
+}
+
+/** The press, in words: which key, and what to hold while pressing it.
+ *
+ * Read off the keymap rather than written out, because the connect key can be
+ * moved -- and is in a different place on each board to begin with. */
+function unlockSteps() {
+  const where = unlockKeyLocation();
+  if (!where) return "キーボードの<b>接続キー</b>を押す";
+  const key = `<b>${esc(keyInWords(where.key))}</b>`;
+  return where.hold >= 0
+    ? `${esc(keyInWords(where.hold))}を押しながら、${key}を押す`
+    : `${key}を押す`;
+}
+
+/** Where a key is, in one line of text -- for the places that have no room
+ *  for the picture above.
+ *
+ * The legend in brackets is the key's own letter on the base layer, which is
+ * what is printed on the cap someone is looking at. Only plain keys get one:
+ * "L5 の位置" would send someone hunting for a cap that says no such thing. */
+function keyInWords(index) {
+  const { rowN, colN, hand } = keyWhere(index);
+  const base = state.keymap?.[0]?.bindings?.[index];
+  const d = base ? describe(base) : null;
+  const legend = d && d.style === "key" && d.main ? `（${d.main} の位置）` : "";
+  return `${hand ? hand + "の" : ""}上から ${rowN} 段目・左から ${colN} 番目${legend}`;
 }
 
 /** What has to happen on the keyboard before the browser can find it.
@@ -4046,7 +4373,7 @@ function renderBleIntro() {
               接続キーは、キーの設定で「Bluetoothの接続キー」を選べば好きな場所に移せます。</p>
             </li>
             <li>
-              <p>下のボタンを押すとブラウザのポップアップ画面（ペアリング設定）が表示されますので、<b>ZEN</b> を選んでください。</p>
+              <p>下のボタンを押すとブラウザのポップアップ画面（ペアリング設定）が表示されますので、お使いのキーボード（${Object.values(KEYBOARDS).map((k) => `<b>${esc(k.name)}</b>`).join(" / ")}）を選んでください。</p>
               <div style="margin-top:10px">
                 <button type="button" class="btn btn-accent" ${act("ble-intro-go")} ${state.busy ? "disabled" : ""}>キーボードを選ぶ</button>
               </div>
@@ -4086,9 +4413,9 @@ function renderConnectHelp() {
           ${ble
             ? `<p class="help-lead"><b>キーボードの接続キーを押してから</b>、もう一度「Bluetoothでつなぐ」を押してください。</p>
           <ol class="help-steps">
-            <li>左手の2段目いちばん左（CapsLock の位置）を押しながら、右手の <b>Enter</b></li>
+            <li>${unlockSteps()}</li>
             <li>そのまま「Bluetoothでつなぐ」を押す</li>
-            <li>一覧の <b>ZEN</b> を選ぶ</li>
+            <li>一覧の <b>${esc(KB.name)}</b> を選ぶ</li>
           </ol>
           <p class="help-lead">ふだん使っているキーボードは、電波を出さずに動いています。接続キーを押したあとの1分間だけ一覧に出てきます。</p>
           <p class="help-lead">一覧に ZEN があるのに選んでも繋がらないときは、押す前の古い項目です。接続キーを押してから選び直してください。</p>`
@@ -4377,7 +4704,7 @@ function suggestLook() {
   const r = recipeFor(mood, state.recLast && state.recLast.sig);
 
   const paint = { ...L.paint };
-  for (const i of ARROW_KEYS) paint[i] = CAPS[r.accent][1];
+  for (const i of KB.arrowKeys) paint[i] = CAPS[r.accent][1];
 
   state.recUndo = [L, ...state.recUndo].slice(0, 10);
   state.recLast = r;
@@ -4659,7 +4986,7 @@ const CLICK = {
     saveLook();
     render();
   },
-  "look-arrows": () => setLook({ paint: { ...state.look.paint, ...Object.fromEntries(ARROW_KEYS.map((i) => [i, ARROW_CAP])) } }),
+  "look-arrows": () => setLook({ paint: { ...state.look.paint, ...arrowPaint() } }),
   "look-clear": () => setLook({ paint: {} }),
 
   "splash-replay": () => { state.themeOpen = false; render(); runSplash(); },

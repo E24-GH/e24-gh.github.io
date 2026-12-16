@@ -541,26 +541,48 @@ input[type="text"] {
 .boards { display: flex; justify-content: center; align-items: flex-start; gap: clamp(16px, 4%, 48px); margin: 18px 0 4px; }
 .board-wrap { flex: 1 1 0; max-width: 460px; min-width: 0; container-type: inline-size; }
 .board {
+  /* One "key unit": everything inside the preview that has to scale with the
+     board is written as a multiple of this rather than in cqw directly.
+     A cqw is one percent of the board's own width, so on a board with twice
+     as many columns -- the unibody Uni -- a cqw buys half as much key, and
+     text, radii and shadows sized in it come out at double. Overriding this
+     one value on .board-uni rescales the whole preview at once. */
+  --ku: 1cqw;
   position: relative;
   aspect-ratio: 144 / 100;
   background: var(--case-bg);
-  border: .8cqw solid var(--bumper);
-  border-radius: 5.5cqw;
+  border: calc(var(--ku) * .8) solid var(--bumper);
+  border-radius: calc(var(--ku) * 5.5);
   box-shadow: var(--case-shadow);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
-  padding: 3.6cqw 3.8cqw 3cqw;
+  padding: calc(var(--ku) * 3.6) calc(var(--ku) * 3.8) calc(var(--ku) * 3);
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   grid-template-rows: repeat(4, auto) 1fr;
-  gap: 1.3cqw;
+  gap: calc(var(--ku) * 1.3);
 }
 .board-label { text-align: center; font-size: 11.5px; color: var(--ink3); margin-top: 8px; }
 .board-label i { color: var(--line-strong); font-style: normal; }
 
+/* The unibody Uni: one board of twelve columns instead of two of seven, and a
+   thumb row with a hole in it where the trackball goes. No fixed aspect ratio
+   -- the keys are square and there is no battery readout under them, so four
+   rows of them give the board its height. --ku comes from boardLook(). */
+.board-wrap-uni { flex: 1 1 auto; width: 100%; max-width: 780px; }
+.board-uni {
+  aspect-ratio: auto;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: repeat(4, auto);
+}
+/* Two columns of the thumb row, where the split keeps it under the right
+   half's plate. Written as a descendant so it beats .tb's own grid-area,
+   which is further down the file. */
+.board-uni .tb { grid-area: 4 / 7 / 5 / 9; }
+
 /* The BMP BOOST cover. An opaque part, so it stays solid even over acrylic --
    where it is lifted off the plate by a shadow instead of sitting flush. */
-.plate { border-radius: 2.2cqw; background: var(--plate-bg); border: 1px solid var(--plate-bd); box-shadow: var(--cover-shadow); }
+.plate { border-radius: calc(var(--ku) * 2.2); background: var(--plate-bg); border: 1px solid var(--plate-bd); box-shadow: var(--cover-shadow); }
 .plate-l { grid-area: 1 / 7 / 3 / 8; }
 .plate-r { grid-area: 1 / 1 / 3 / 2; }
 
@@ -571,7 +593,7 @@ input[type="text"] {
    of the glass and must not pick up the frost blur. */
 .pcb {
   position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  border-radius: 4.7cqw; clip-path: inset(0 round 4.7cqw);
+  border-radius: calc(var(--ku) * 4.7); clip-path: inset(0 round calc(var(--ku) * 4.7));
 }
 .pcb-l { background: var(--pcb-veil), url(assets/pcb-left.png) center / 100% 100% no-repeat; filter: var(--pcb-filter); }
 .pcb-r { background: var(--pcb-veil), url(assets/pcb-right.png) center / 100% 100% no-repeat; filter: var(--pcb-filter); }
@@ -580,37 +602,37 @@ input[type="text"] {
 .key {
   aspect-ratio: 1; position: relative;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  min-width: 0; overflow: hidden; padding: 0 .6cqw; cursor: pointer;
-  border-radius: 2.6cqw; border-style: solid; border-width: 1px;
+  min-width: 0; overflow: hidden; padding: 0 calc(var(--ku) * .6); cursor: pointer;
+  border-radius: calc(var(--ku) * 2.6); border-style: solid; border-width: 1px;
   transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
 }
 .key:hover { transform: translateY(-2px); border-color: var(--accent); z-index: 2; }
 .key-tag {
-  font-size: 1.9cqw; font-weight: 550; line-height: 1; margin-bottom: .5cqw;
+  font-size: calc(var(--ku) * 1.9); font-weight: 550; line-height: 1; margin-bottom: calc(var(--ku) * .5);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .key-main { font-weight: 600; line-height: 1.05; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key-badge {
-  position: absolute; top: .9cqw; left: .9cqw; min-width: 2.9cqw; height: 2.9cqw; padding: 0 .5cqw;
-  border-radius: 999px; font-size: 1.8cqw; font-weight: 600;
+  position: absolute; top: calc(var(--ku) * .9); left: calc(var(--ku) * .9); min-width: calc(var(--ku) * 2.9); height: calc(var(--ku) * 2.9); padding: 0 calc(var(--ku) * .5);
+  border-radius: 999px; font-size: calc(var(--ku) * 1.8); font-weight: 600;
   display: flex; align-items: center; justify-content: center;
 }
 .key-dot {
-  position: absolute; top: 1.1cqw; right: 1.1cqw; width: 1.3cqw; height: 1.3cqw;
+  position: absolute; top: calc(var(--ku) * 1.1); right: calc(var(--ku) * 1.1); width: calc(var(--ku) * 1.3); height: calc(var(--ku) * 1.3);
   min-width: 5px; min-height: 5px; border-radius: 50%;
 }
 
 .lcd {
-  display: flex; align-items: center; justify-content: space-between; gap: 1cqw; align-self: end;
-  height: 7.5cqw; padding: 0 2cqw; border-radius: 1.6cqw;
+  display: flex; align-items: center; justify-content: space-between; gap: calc(var(--ku) * 1); align-self: end;
+  height: calc(var(--ku) * 7.5); padding: 0 calc(var(--ku) * 2); border-radius: calc(var(--ku) * 1.6);
   background: var(--lcd-bg); border: 1px solid var(--lcd-bd);
-  box-shadow: inset 0 .3cqw .8cqw rgba(23, 22, 20, .12);
+  box-shadow: inset 0 calc(var(--ku) * .3) calc(var(--ku) * .8) rgba(23, 22, 20, .12);
   font-family: var(--mono); color: var(--lcd-ink);
 }
 .lcd-l { grid-area: 5 / 1 / 6 / 4; }
 .lcd-r { grid-area: 5 / 5 / 6 / 8; }
-.lcd .cap { font-size: 1.8cqw; letter-spacing: .12em; }
-.lcd .val { font-size: 3.4cqw; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lcd .cap { font-size: calc(var(--ku) * 1.8); letter-spacing: .12em; }
+.lcd .val { font-size: calc(var(--ku) * 3.4); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .tb {
   grid-area: 4 / 2 / 6 / 4; display: flex; align-items: center; justify-content: center;
@@ -618,15 +640,15 @@ input[type="text"] {
 }
 .tb:hover { transform: translateY(-2px); }
 .tb-socket {
-  width: 21cqw; height: 21cqw; border-radius: 50%;
+  width: calc(var(--ku) * 21); height: calc(var(--ku) * 21); border-radius: 50%;
   background: var(--housing-bg); border: 1px solid var(--housing-bd);
-  box-shadow: 0 .5cqw 1.2cqw -.6cqw rgba(23, 22, 20, .35);
+  box-shadow: 0 calc(var(--ku) * .5) calc(var(--ku) * 1.2) calc(var(--ku) * -.6) rgba(23, 22, 20, .35);
   display: flex; align-items: center; justify-content: center;
 }
 .tb-ball {
-  width: 12.5cqw; height: 12.5cqw; border-radius: 50%;
+  width: calc(var(--ku) * 12.5); height: calc(var(--ku) * 12.5); border-radius: 50%;
   background: var(--ball-bg); border: 1px solid var(--ball-bd);
-  box-shadow: 0 .4cqw .8cqw -.3cqw rgba(23, 22, 20, .35);
+  box-shadow: 0 calc(var(--ku) * .4) calc(var(--ku) * .8) calc(var(--ku) * -.3) rgba(23, 22, 20, .35);
 }
 
 .legend {
@@ -717,6 +739,15 @@ input[type="text"] {
 .role-label { display: block; font-size: 13px; font-weight: 550; color: var(--ink); }
 .role.is-on .role-label { color: var(--accent-ink); }
 .role-sub { display: block; font-size: 11px; color: var(--ink3); margin-top: 1px; }
+
+/* A role the firmware is too old for. Deliberately not in the shared
+   [disabled] rule further up: that one dims the whole control to .45, and the
+   sub-line here carries the reason -- the one thing that has to stay readable.
+   Opacity on the button cannot be undone on a child, so the greying is done
+   with colours instead. */
+.role[disabled] { cursor: default; pointer-events: none; background: transparent; }
+.role[disabled] .role-icon { background: var(--fill); color: var(--line-strong); }
+.role[disabled] .role-label { color: var(--ink3); font-weight: 500; }
 
 .ed-detail {
   flex: 999 1 340px; min-width: 0; background: var(--surface); border: 1px solid var(--line);
