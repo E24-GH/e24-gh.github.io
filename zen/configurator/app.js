@@ -4223,8 +4223,8 @@ function renderSaveBar(counts) {
         <div class="savebar-actions">
           ${dirty ? `<button type="button" class="btn-discard" ${act("discard")} ${state.busy ? "disabled" : ""}>${svg(ICON.undo, 14)}${connected ? "元に戻す" : "変更を取り消す"}</button>` : ""}
           ${connected ? `<button type="button" class="${cls("btn-save", dirty && "is-live")}" ${dirty ? act("save") : ""} ${state.busy || !dirty ? "disabled" : ""}>${svg(ICON.keyboard, 15, 2.1)}キーボードに保存</button>` : ""}
-          ${!connected ? `<button type="button" class="btn btn-accent" ${act("connect")} ${state.busy ? "disabled" : ""}>キーボードをつなぐ</button>` : ""}
           ${!connected && WebBluetoothTransport.supported() ? `<button type="button" class="btn" ${act("connect-ble")} ${state.busy ? "disabled" : ""}>Bluetoothでつなぐ</button>` : ""}
+          ${!connected ? `<button type="button" class="btn btn-accent" ${act("connect")} ${state.busy ? "disabled" : ""}>キーボードをつなぐ</button>` : ""}
         </div>
       </div>
     </div>`;
